@@ -211,50 +211,22 @@ theorem contains_replace [BEq α] [LawfulBEq α] (a k : α) (v : β) (l : AssocL
   | nil => rfl
   | cons k' v' t ih =>
     simp only [replace]
-    split
-    case h_1 heq =>
-      rw [eq_of_beq heq]
-      simp
-    case h_2 =>
-      simp only [contains_eq, toList, List.any_cons] at ih ⊢
-      rw [ih]
+    split <;> simp_all [contains_eq]
 
 @[simp] theorem replace_preserves_noDups [BEq α] [LawfulBEq α] (m : AssocList α β) (k : α) (v : β) (hND : m.noDups) :
   (m.replace k v).noDups := by
-  induction m
-  case nil =>
-    simp [*]
-  case cons hk hv t ih =>
-    simp [*]
-    by_cases hk == k
-    case pos h =>
-      simp [*] at h
-      simp [*] at hND
-      simp [*]
-      exact hND.left
-    case neg h =>
-      split
-      case h_1 x heq =>
-        simp [*] at heq
-      case h_2 x heq =>
-        simp only [noDups, contains_replace]
-        simp [*, -contains_eq] at hND
-        obtain ⟨hNotIn, hTail⟩ := hND
-        simp only [contains_eq] at hNotIn
-        simp [ih hTail, hNotIn]
+  induction m with
+  | nil => rfl
+  | cons k' v' t ih =>
+    simp only [replace]
+    split <;> simp_all [contains_replace, -contains_eq]
 
 @[simp] theorem insert_preserves_noDups [BEq α] [LawfulBEq α] (m : AssocList α β) (k : α) (v : β) (hND : m.noDups) :
   (m.insert k v).noDups := by
-  simp [*]
+  simp only [insert]
   split
-  case isTrue => simp [*]
-  case isFalse h =>
-    simp [*] at *
-    intro x y xy_in_l
-    let h' := h y
-    intro x_k
-    rw [x_k] at xy_in_l
-    simp [*] at xy_in_l
+  · exact m.replace_preserves_noDups k v hND
+  · simp_all [-contains_eq]
 
 theorem find?_eq_some_iff_mem [BEq α] [LawfulBEq α] (l : AssocList α β) (hND : l.noDups)
     (a : α) (b : β) : l.find? a = some b ↔ (a, b) ∈ l.toList := by

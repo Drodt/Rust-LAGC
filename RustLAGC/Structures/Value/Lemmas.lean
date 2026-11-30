@@ -19,126 +19,60 @@ def Val.induction {motive : Val -> Sort v}
   --| .struct s fs => all_struct s fs fun x _ => @induction motive all_b all_z all_ref_s all_ref_m all_tuple all_arr all_struct x.snd
 
 @[simp] theorem Renaming.inv_bij (r : Renaming) (bij : r.bijective) : r.inv.bijective := by
-  simp [*] at *
-  apply And.intro
-  case left =>
-    intro x y h
-    let ⟨x', h1⟩ := bij.right.left x
-    let ⟨y', h2⟩ := bij.right.left y
-    rw [← h1, ← h2] at h
-    let h3 := bij.right.right.right.right.left x'
-    let h4 := bij.right.right.right.right.left y'
-    rw [h3, h4] at h
-    grind only
-  case right =>
-    apply And.intro
-    case left =>
-      intro x
-      exists r.var x
-      simp [*]
-    case right =>
-      apply And.intro
-      case left =>
-        intro b1 b2 h
-        let ⟨b1', h1⟩ := bij.right.right.right.left b1
-        let ⟨b2', h2⟩ := bij.right.right.right.left b2
-        rw [← h1, ← h2] at h
-        let h3 := bij.right.right.right.right.right b1'
-        let h4 := bij.right.right.right.right.right b2'
-        rw [h3, h4] at h
-        grind only
-      case right =>
-        apply And.intro
-        case left =>
-          intro b
-          exists r.borrow b
-          simp [*]
-        case right =>
-          apply And.intro
-          case left =>
-            intro x
-            let h := bij.right.right.right.right.left (r.varInv x)
-            let inv_inj : r.varInv (r.var (r.varInv x)) = r.varInv x → r.var (r.varInv x) = x := by
-              intro h'
-              let ⟨x', h1⟩ := bij.right.left (r.var (r.varInv x))
-              let ⟨y', h2⟩ := bij.right.left x
-              rw [← h1, ← h2] at h
-              let h3 := bij.right.right.right.right.left x'
-              let h4 := bij.right.right.right.right.left y'
-              rw [h3, h4] at h
-              grind only
-            simp [*]
-          case right =>
-            intro b
-            let h := bij.right.right.right.right.right (r.borrowInv b)
-            let inv_inj : r.borrowInv (r.borrow (r.borrowInv b)) = r.borrowInv b → r.borrow (r.borrowInv b) = b := by
-              intro h'
-              let ⟨x', h1⟩ := bij.right.right.right.left (r.borrow (r.borrowInv b))
-              let ⟨y', h2⟩ := bij.right.right.right.left b
-              rw [← h1, ← h2] at h
-              let h3 := bij.right.right.right.right.right x'
-              let h4 := bij.right.right.right.right.right y'
-              rw [h3, h4] at h
-              grind only
-            simp [*]
+  obtain ⟨-, vsurj, -, bsurj, vinv, binv⟩ := bij
+  have hv : ∀ x, r.var (r.varInv x) = x := fun x => by obtain ⟨x', rfl⟩ := vsurj x; rw [vinv]
+  have hb : ∀ b, r.borrow (r.borrowInv b) = b := fun b => by obtain ⟨b', rfl⟩ := bsurj b; rw [binv]
+  exact ⟨fun x y h => by rw [← hv x, ← hv y]; exact congrArg r.var h, fun x => ⟨r.var x, vinv x⟩,
+    fun x y h => by rw [← hb x, ← hb y]; exact congrArg r.borrow h, fun b => ⟨r.borrow b, binv b⟩,
+    hv, hb⟩
 
 theorem Place.rename_id (p : Place) : p.rename (fun x => x) = p := by
   induction p <;> simp [*]
 
 theorem Place.rename_inv (p : Place) (r : Renaming) (r_bij : r.bijective) : (p.rename r.var).rename r.varInv = p := by
-  induction p <;> simp [*]
-  case pV x =>
-    simp [*] at *
-    apply r_bij.right.right.right.right.left
-
+  induction p <;> simp_all [r_bij.2.2.2.2.1]
 
 theorem Place.rename_compose (p : Place) (r1 r2 : Renaming) : (p.rename r1.var).rename r2.var = p.rename (r1.compose r2).var := by
-  simp [*]
   induction p <;> simp [*]
 
 theorem Val.rename_id (v : Val) : v.rename (Renaming.mk (fun y => y) (fun y => y) (fun y => y) (fun y => y)) = v := by
-  induction v using Val.induction <;> simp [*, Place.rename_id] <;> induction ‹List Val› with
-    | nil => simp [*]
-    | cons v vs' tih =>
-      simp [*]
-      apply tih
-      intro v' v'_in_vs
-      let ih' := ‹∀ (v_1 : Val), v_1 ∈ v :: vs' →
-        v_1.rename { var := fun y ↦ y, varInv := fun y ↦ y, borrow := fun y ↦ y, borrowInv := fun y ↦ y } = v_1› v'
-      simp [*]
+  induction v using Val.induction with
+  | tuple vs ih | arr vs ih => simpa using (List.map_congr_left ih).trans (List.map_id vs)
+  | _ => simp [Place.rename_id]
 
 theorem Val.rename_inv (v : Val) (r : Renaming) (r_bij : r.bijective) : (v.rename r).rename r.inv = v := by
-  simp [*]
-  induction v <;> simp [*] <;> first
-  | apply And.intro
-    case left =>
-      apply Place.rename_inv
-      exact r_bij
-    case right =>
-      simp [*] at r_bij
-      apply r_bij.right.right.right.right.right
-  | induction ‹List Val› with
-    | nil => simp [*]
-    | cons x xs ih' =>
-      simp [*] at *
-      let ih'' := ih' ‹(x.rename r).rename { var := r.varInv, varInv := r.var, borrow := r.borrowInv, borrowInv := r.borrow } = x ∧
-        ∀ (a : Val),
-          a ∈ xs → (a.rename r).rename { var := r.varInv, varInv := r.var, borrow := r.borrowInv, borrowInv := r.borrow } = a›.right
-      exact ih''
+  induction v using Val.induction with
+  | tuple vs ih | arr vs ih => simpa using (List.map_congr_left ih).trans (List.map_id vs)
+  | _ => simp [Place.rename_inv _ r r_bij, r_bij.2.2.2.2.2]
 
 theorem Val.rename_compose (v : Val) (r1 r2 : Renaming) : (v.rename r1).rename r2 = v.rename (r1.compose r2) := by
-  simp [*]
-  induction v <;> simp [*, Place.rename_compose] <;> first
-  | intro v v_in_vs
-    let vs := ‹List Val›
-    let ih := ‹∀ (v : Val),
-      v ∈ vs →
-      (v.rename r1).rename r2 =
-      v.rename
-        { var := fun x ↦ r2.var (r1.var x), varInv := fun x ↦ r1.varInv (r2.varInv x),
-          borrow := fun x ↦ r2.borrow (r1.borrow x), borrowInv := fun x ↦ r1.borrowInv (r2.borrowInv x) }›
-    apply ih v v_in_vs
-
+  induction v using Val.induction <;> simp_all [Place.rename_compose]
 
 theorem SVal.rename_id (sv : SVal) : sv.rename (Renaming.mk (fun y => y) (fun y => y) (fun y => y) (fun y => y)) = sv := by
   induction sv <;> simp [*, Val.rename_id]
+
+theorem renameOptVal_id (o : Option SVal) :
+    renameOptVal o (Renaming.mk (fun y => y) (fun y => y) (fun y => y) (fun y => y)) = o := by
+  rcases o with _ | sv
+  · rfl
+  · simp only [renameOptVal, SVal.rename_id]
+
+theorem renameOptVal_compose (o : Option SVal) (r1 r2 : Renaming) :
+    renameOptVal (renameOptVal o r1) r2 = renameOptVal o (r1.compose r2) := by
+  rcases o with _ | _ | v
+  · rfl
+  · rfl
+  · simp only [renameOptVal, SVal.rename, Val.rename_compose]
+
+theorem Renaming.compose_bij (r1 r2 : Renaming) (h1 : r1.bijective) (h2 : r2.bijective) :
+    (r1.compose r2).bijective := by
+  obtain ⟨vi1, vs1, bi1, bs1, vv1, bb1⟩ := h1
+  obtain ⟨vi2, vs2, bi2, bs2, vv2, bb2⟩ := h2
+  refine ⟨fun a b h => vi1 _ _ (vi2 _ _ h), fun y => ?_, fun a b h => bi1 _ _ (bi2 _ _ h),
+    fun y => ?_, fun x => by simp [vv1, vv2], fun x => by simp [bb1, bb2]⟩
+  · obtain ⟨a1, rfl⟩ := vs2 y
+    obtain ⟨a2, rfl⟩ := vs1 a1
+    exact ⟨a2, rfl⟩
+  · obtain ⟨a1, rfl⟩ := bs2 y
+    obtain ⟨a2, rfl⟩ := bs1 a1
+    exact ⟨a2, rfl⟩

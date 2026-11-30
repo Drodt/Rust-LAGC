@@ -68,46 +68,25 @@ theorem SymTrace.symb_isEmpty_of (τ : SymTrace) (h : ∀ σ ∈ τ.states, σ.i
 
 theorem ConcrMap.applyOnState_not_in_ρ (ρ : ConcrMap) (σ : SymState) (x : LVar) (v : Val) (not_in_ρ : ¬(x ∈ ρ.dom)) (in_σ : (x, val v) ∈ σ.toList) : List.find? (fun a ↦ (!(ρ.list.toList).any fun x ↦ x.fst == a.fst) && decide (a.fst = x)) (σ.list.toList) =
   some (x, val v) := by
-  simp [*] at not_in_ρ
-  let s : ∀ a : (LVar × SVal), ((!(ρ.list.toList).any fun x ↦ x.fst == a.fst) && decide (a.fst = x))= decide (a.fst = x) := by
-    intro ⟨y, v'⟩
-    simp [*]
-    intro y_eq_x z v'' z_in_ρ h
-    rw [h] at z_in_ρ
-    rw [y_eq_x] at z_in_ρ
-    let n := not_in_ρ v''
-    contradiction
-  simp [*]
-  let h := SymState.list_find_noDups σ x (val v)
-  simp [*, BEq.beq] at h
-  simp [*]
-  simpa using in_σ
+  have hp : (fun a : LVar × SVal ↦ (!(ρ.list.toList).any fun x ↦ x.fst == a.fst) && decide (a.fst = x)) =
+      (fun a ↦ a.fst == x) := by
+    funext ⟨y, _⟩
+    by_cases hy : y = x
+    · subst hy
+      simp only [dom, toList, List.mem_map, not_exists, not_and] at not_in_ρ
+      simpa using fun a b h ha => not_in_ρ (a, b) h ha
+    · simp [hy]
+  rw [hp]
+  exact (SymState.list_find_noDups σ x (val v)).mpr in_σ
 
 @[simp] theorem ConcrMap.applyOnTraceElem_kindStaysSame (ρ : ConcrMap) (t : _root_.TraceElem) : (ρ.applyOnTraceElem t).isState = t.isState ∧ (ρ.applyOnTraceElem t).isEvent = t.isEvent := by
-  simp [*]
-  apply And.intro
-  case left =>
-    induction t with
-    | state σ =>
-      simp [*]
-    | event ev =>
-      simp [*]
-  case right =>
-    induction t with
-    | state σ =>
-      simp [*]
-    | event ev =>
-      simp [*]
+  cases t <;> simp
 
 theorem ConcrMap.isForTr_cons (ρ : ConcrMap) (t : _root_.TraceElem) (τ : SymTrace) (hFor : ρ.isForTr (t :: τ)) : ρ.isForTr τ := by
-  simp [*] at *
-  induction t with
-  | state σ =>
-    simp [*] at hFor
-    exact hFor.right
-  | event σ ev σ' =>
-    simp [*] at *
-    exact hFor.right.right
+  simp only [isForTr, List.all_eq_true] at hFor ⊢
+  intro σ hσ
+  apply hFor
+  cases t <;> simp [hσ]
 
 @[simp] theorem ConcrMap.applyOnTr_symb_isEmpty (ρ : ConcrMap) (τ : SymTrace) (hFor : ρ.isForTr τ) : (ρ.applyOnTrace τ).symb.isEmpty := by
   simp only [isForTr, List.all_eq_true] at hFor
@@ -118,177 +97,98 @@ theorem ConcrMap.isForTr_cons (ρ : ConcrMap) (t : _root_.TraceElem) (τ : SymTr
 
 theorem ConcrMap.applyOnTrace_allStatesAgree (ρ : ConcrMap) (τ : SymTrace) (hFor : ρ.isForTr τ) :
   (ρ.applyOnTrace τ).states.all (fun σ => σ.dom.all (fun x => σ.symb.contains x || ¬(ρ.applyOnTrace τ).symb.contains x)) := by
-  simp [*]
-  intro σ σ_in_ρ_τ x sv x_in_σ
-  let concr := applyOnTr_symb_isEmpty ρ τ hFor
-  simp [*] at concr
-  let concr_σ := concr σ σ_in_ρ_τ x
-  let not_sym : ¬((x, sym) ∈ σ.list.toList) := by
-    intro h
-    let c := concr_σ sym h
-    simp [*] at c
-  simp [*]
-  intro σ' σ'_in_ρ_τ x_in_σ'
-  apply concr σ' σ'_in_ρ_τ x sym x_in_σ'
-  simp [*]
+  have h := List.isEmpty_iff.mp (applyOnTr_symb_isEmpty ρ τ hFor)
+  simp [-applyOnTrace, -SymTrace.symb, h]
+
+theorem ConcrMap.mem_vars_applyOnEvent (ρ : ConcrMap) (ev : EventMarker) (x : LVar)
+    (h : x ∈ (ρ.applyOnEvent ev).vars) : x ∈ ev.vars ∧ ¬ρ.contains x := by
+  simp only [applyOnEvent, EventMarker.vars, List.mem_filterMap, List.mem_map] at h ⊢
+  obtain ⟨_, ⟨e, he, rfl⟩, hx⟩ := h
+  rcases e with y | v
+  · cases hf : ρ.find? y with
+    | some v =>
+      dsimp only at hx
+      rw [hf] at hx
+      cases hx
+    | none =>
+      dsimp only at hx
+      rw [hf] at hx
+      cases hx
+      refine ⟨⟨_, he, rfl⟩, fun hc => ?_⟩
+      obtain ⟨v, hv⟩ : ∃ v, (x, v) ∈ ρ.toList := by simpa using hc
+      have := (find_no_dups ρ x v).mpr hv
+      rw [hf] at this
+      cases this
+  · simp at hx
+
+theorem SymTrace.mem_symb (τ : SymTrace) (x : LVar) (h : x ∈ τ.symb) :
+    ∃ σ ∈ τ.states, (x, sym) ∈ σ.toList := by
+  simp only [symb, List.foldl_append_eq_append, List.nil_append] at h
+  simp at h
+  obtain ⟨_, ⟨σ, hσ, rfl⟩, hx⟩ := h
+  exact ⟨σ, hσ, by simpa using hx⟩
+
+theorem ConcrMap.mem_events_applyOnTrace (ρ : ConcrMap) (τ : SymTrace) (ev' : EventMarker)
+    (h : ev' ∈ SymTrace.events (τ.map ρ.applyOnTraceElem)) : ∃ ev ∈ τ.events, ev' = ρ.applyOnEvent ev := by
+  induction τ with
+  | nil => simp at h
+  | cons t τ ih =>
+    cases t with
+    | state σ =>
+      simp only [List.map_cons, applyOnTraceElem, SymTrace.events, List.filterMap_cons] at h ⊢
+      exact ih h
+    | event σ1 ev σ2 =>
+      simp only [List.map_cons, applyOnTraceElem, SymTrace.events, List.filterMap_cons,
+        List.mem_cons] at h ⊢
+      rcases h with rfl | h
+      · exact ⟨ev, Or.inl rfl, rfl⟩
+      · obtain ⟨e, he, rfl⟩ := ih h
+        exact ⟨e, Or.inr he, rfl⟩
 
 theorem ConcrMap.applyOnTrace_allEventVarsSym (ρ : ConcrMap) (τ : SymTrace) (hFor : ρ.isForTr τ) (hWF : τ.wellFormed) :
   (ρ.applyOnTrace τ).events.all (fun ev => ev.vars.all (fun x => (ρ.applyOnTrace τ).symb.contains x)) := by
-  simp [*]
-  intro t t_in_τ
-  induction t with
-  | state σ =>
-    simp [*]
-  | event σ1 ev σ2 =>
-    simp [*]
-    intro ep h1
-    induction ep with
-    | val => simp [*]
-    | var x =>
-      simp [*]
-      let x_in_τ_symb : x ∈ τ.symb := by
-        simp [*]
-        simp [*] at hWF
-        let h2 := hWF.right.left (TraceElem.event σ1 ev σ2)
-        simp [*] at h2
-        let h2 := h2 (EvPar.var x)
-        simp [*] at h2
-        exact h2
-      let x_in_ρ_dom : x ∈ ρ.dom := by
-        simp [*]
-        simp [*] at x_in_τ_symb
-        simp [*] at hFor
-        let ⟨symb, ⟨⟨σ, ⟨σ_in_τ, h3⟩⟩, x_in_symb⟩⟩ := x_in_τ_symb
-        let hFor := hFor σ
-        simp [*] at hFor
-        let h6 := hFor.left x (SVal.sym)
-        simp [*] at h6
-        let h7 : (x, sym) ∈ σ.toList := by
-          let x_in_σ_symb : x ∈ σ.symb := by
-            simp [*]
-          apply SymState.inSymb_isSym
-          simp [*]
-        exact h6 (by simpa using h7)
-      simp [*] at x_in_ρ_dom
-      let ⟨v, hv⟩ := x_in_ρ_dom
-      let h8 : ρ.toList.find? (fun y => y.fst == x) = some (x, v) := by
-        let find := ConcrMap.list_find_noDups ρ x v
-        simp [*] at find
-        simp [*]
-      simp [*] at h8
-      simp [*]
+  simp only [isForTr, List.all_eq_true] at hFor
+  simp only [SymTrace.wellFormed, Bool.decide_and, Bool.and_eq_true, decide_eq_true_eq,
+    List.all_eq_true, List.elem_eq_mem, decide_eq_true_eq] at hWF
+  simp only [List.all_eq_true]
+  intro ev' hev' x hx
+  exfalso
+  obtain ⟨ev, hev, rfl⟩ := mem_events_applyOnTrace ρ τ ev' hev'
+  obtain ⟨hxv, hnc⟩ := mem_vars_applyOnEvent ρ ev x hx
+  obtain ⟨σ, hσ, hxσ⟩ := SymTrace.mem_symb τ x (by simpa using hWF.2.1 ev hev x hxv)
+  have hfor := hFor σ hσ
+  simp only [isFor, Bool.decide_and, Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true] at hfor
+  exact hnc (hfor.1 x (by simpa [SymState.symb] using hxσ))
+
+theorem ConcrMap.applyOnState_extends (ρ : ConcrMap) (σ1 σ2 : SymState) (h : σ1.extends σ2) :
+    (ρ.applyOnState σ1).extends (ρ.applyOnState σ2) := by
+  rw [SymState.extends_iff] at h ⊢
+  intro x sv hx
+  rw [mem_applyOnState] at hx ⊢
+  rcases hx with hρ | ⟨hσ, hc⟩
+  · exact Or.inl hρ
+  · exact Or.inr ⟨h x sv hσ, hc⟩
 
 theorem ConcrMap.applyOnTrace_allEventsSurrounded (ρ : ConcrMap) (τ : SymTrace) (hFor : ρ.isForTr τ) (es : τ.eventsSurroundedByFittingStates) :
   (ρ.applyOnTrace τ).eventsSurroundedByFittingStates := by
   induction τ with
-  | nil => simp [*]
-  | cons t τ' ih =>
-    induction t with
-    | state σ =>
-      simp [ConcrMap.applyOnTrace, SymTrace.eventsSurroundedByFittingStates]
-      simp [ConcrMap.isForTr] at hFor ih
-      simp [SymTrace.eventsSurroundedByFittingStates] at es
-      apply ih hFor.right es
+  | nil => rfl
+  | cons t τ ih =>
+    have hFor' := isForTr_cons ρ t τ hFor
+    cases t with
+    | state σ => exact ih hFor' es
     | event σ1 ev σ2 =>
-      simp [*] at es
-      simp [*]
-      apply And.intro
-      case left =>
-        apply And.intro
-        case left =>
-          intro x v x_in_ρ
-          let fc := ConcrMap.list_comp_find_noDups ρ x v
-          simp [*] at fc
-          simp [*]
-        case right =>
-          intro x sv x_in_σ2
-          simp [*] at hFor
-          let for_σ1 := hFor.left
-          by_cases x_in_ρ : (∃ x_1, (x, x_1) ∈ ρ.list.toList)
-          case pos =>
-            simp [*]
-          case neg =>
-            simp [*]
-            exists x
-            induction sv with
-            | sym =>
-              simp [*]
-              apply And.intro
-              case left =>
-                simp [*] at x_in_ρ
-                intro x' v x'_in_ρ
-                let x_in_ρ' := x_in_ρ v
-                intro h
-                simp [h] at x'_in_ρ
-                contradiction
-              case right =>
-                let x_find_σ1 := es.left x sym x_in_σ2
-                let ⟨c, ch⟩ := x_find_σ1
-                let x_in_σ1 := SymState.list_find_noDups σ1 x sym
-                let c_eq_x : c = x := by
-                  apply SymState.list_find_noDups_unique σ1 x c sym ch
-                rw [c_eq_x] at ch
-                have ch' := x_in_σ1.mp ch
-                simp [*] at x_in_ρ
-                let for' := for_σ1.left x sym ch'
-                simp [*] at for'
-            | val v =>
-              simp [*]
-              simp [*] at x_in_ρ
-              let fc := ConcrMap.list_comp_find_noDups ρ x v
-              simp only [ConcrMap.toList] at fc
-              rw [fc]
-              let x_in_ρ' := x_in_ρ v
-              simp [*]
-              apply And.intro
-              case left =>
-                intro x' v' x'_in_ρ h
-                rw [h] at x'_in_ρ
-                let xv'_in_ρ := x_in_ρ v'
-                contradiction
-              case right =>
-                let x_find_σ1 := es.left x (val v) x_in_σ2
-                let ⟨c, ch⟩ := x_find_σ1
-                let x_in_σ1 := SymState.list_find_noDups σ1 x (val v)
-                let c_eq_x : c = x := by
-                  apply SymState.list_find_noDups_unique σ1 x c (val v) ch
-                rw [c_eq_x] at ch
-                apply ConcrMap.applyOnState_not_in_ρ
-                · simpa using x_in_ρ
-                · exact x_in_σ1.mp ch
-      case right =>
-        simp [ConcrMap.isForTr] at hFor ih
-        apply ih hFor.right.right es.right
+      simp only [applyOnTrace, List.map_cons, applyOnTraceElem,
+        SymTrace.eventsSurroundedByFittingStates, Bool.decide_and, Bool.and_eq_true,
+        decide_eq_true_eq] at es ih ⊢
+      exact ⟨ρ.applyOnState_extends σ2 σ1 es.1, ih hFor' es.2⟩
 
 -- Prop. 2.12.
 @[simp] theorem ConcrMap.applyOnTrace_isConcrete (ρ : ConcrMap) (τ : SymTrace) (hFor : ρ.isForTr τ) (hWF : τ.wellFormed) : (ρ.applyOnTrace τ).isConcrete := by
-  simp [*]
-  apply And.intro
-  case left =>
-    apply And.intro
-    case left =>
-      let h1 := ConcrMap.applyOnTrace_allStatesAgree ρ τ hFor
-      simp [*] at h1
-      intro σ h2
-      let h1' := h1 σ
-      simp [*] at h1'
-      exact h1'
-    case right =>
-      apply And.intro
-      case left =>
-        intro t h1
-        let h2 := ConcrMap.applyOnTrace_allEventVarsSym ρ τ hFor hWF
-        simp [*] at h2
-        let h2' := h2 t
-        simp [*] at h2'
-        simp [*]
-      case right =>
-        simp at hWF
-        let h1 := ConcrMap.applyOnTrace_allEventsSurrounded ρ τ hFor hWF.right.right
-        simp [*] at h1
-        simp [*]
-  case right =>
-    intro σ σ_in_ρ_τ x sv x_in_σ
-    let concr := ConcrMap.applyOnTr_symb_isEmpty ρ τ hFor
-    simp [*] at concr
-    apply concr σ σ_in_ρ_τ x sv x_in_σ
+  have es : τ.eventsSurroundedByFittingStates := by
+    simp only [SymTrace.wellFormed, Bool.decide_and, Bool.and_eq_true, decide_eq_true_eq] at hWF
+    exact hWF.2.2
+  simp only [SymTrace.isConcrete, SymTrace.wellFormed, Bool.decide_and, Bool.and_eq_true, decide_eq_true_eq]
+  exact ⟨⟨applyOnTrace_allStatesAgree ρ τ hFor, applyOnTrace_allEventVarsSym ρ τ hFor hWF,
+    applyOnTrace_allEventsSurrounded ρ τ hFor es⟩, applyOnTr_symb_isEmpty ρ τ hFor⟩
+
