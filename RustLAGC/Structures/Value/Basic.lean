@@ -48,7 +48,7 @@ end
 
 derive_deceq Val
 
-deriving instance Repr for Val
+deriving instance Repr, Inhabited for Val
 
 -- Example 2.2
 #check Val.tuple [Val.b True, Val.z 8, Val.refM (Place.pV "n") (BId.mk "0")]

@@ -4,6 +4,8 @@
   Based on section 3
 -/
 
+import RustLAGC.Structures.Value.Basic
+
 /--
   Types of identifiers
 -/
@@ -14,11 +16,6 @@ abbrev Label := String
 -/
 abbrev RVar := String
 
-inductive RVal : Type where
-  | bool : Bool → RVal
-  | nat  : Nat  → RVal 
-  | int  : Int  → RVal
-
 /--
   Enum of allowed operations in Rust
 -/
@@ -27,27 +24,69 @@ inductive ROp where
   | sub
   | mul
 -- Expand on demand
+  deriving DecidableEq
 
+mutual
 /--
   Type of Rust statements
 -/
 inductive RExp where
-  | v     : RVal   → RExp
+  | v     : Val   → RExp
   | x     : RVar   → RExp
   | not   : RExp → RExp
   | op    : RExp → ROp → RExp → RExp
   -- | Block
   | ife   : RExp → RExp → RExp → RExp
-  | loop  : Label → RExp
+  | loop  : Label → RExp → RExp
   | panic : RExp
-  | arr   : Array RExp → RExp
+  | tuple : List RExp → RExp
+  | arr   : List RExp → RExp
+end
+
+derive_deceq RExp
+
+@[elab_as_elim, induction_eliminator]
+def RExp.induction {motive : RExp -> Sort v}
+  (v : ∀ val : Val, motive (RExp.v val))
+  (pv : ∀ y : RVar, motive (RExp.x y))
+  (not : ∀ e : RExp, motive e → motive (RExp.not e))
+  (op : ∀ op' : ROp, ∀ e1 e2 : RExp, motive e1 → motive e2 → motive (RExp.op e1 op' e2))
+  (ife : ∀ e1 e2 e3 : RExp, motive e1 → motive e2 → motive e3 → motive (RExp.ife e1 e2 e3))
+  (loop : ∀ lbl : Label, ∀ e : RExp, motive e → motive (RExp.loop lbl e))
+  (panic : motive RExp.panic)
+  (tuple : ∀ vs : List RExp, (∀ v ∈ vs, motive v) → motive (RExp.tuple vs))
+  (arr : ∀ vs : List RExp, (∀ v ∈ vs, motive v) → motive (RExp.arr vs))
+  (e : RExp) : motive e := match e with
+  | .v val => v val
+  | .x y => pv y
+  | .not e' => not e' (@induction motive v pv not op ife loop panic tuple arr e')
+  | .op e1 o e2 => op o e1 e2 (@induction motive v pv not op ife loop panic tuple arr e1) (@induction motive v pv not op ife loop panic tuple arr e2)
+  | .ife e1 e2 e3 => ife e1 e2 e3 (@induction motive v pv not op ife loop panic tuple arr e1) (@induction motive v pv not op ife loop panic tuple arr e2) (@induction motive v pv not op ife loop panic tuple arr e3)
+  | .loop lbl e' => loop lbl e' (@induction motive v pv not op ife loop panic tuple arr e')
+  | .panic => panic
+  | .tuple vs => tuple vs fun x _ => @induction motive v pv not op ife loop panic tuple arr x
+  | .arr vs => arr vs fun x _ => @induction motive v pv not op ife loop panic tuple arr x
+
+namespace RExp
+
+def asValue (e : RExp) : Option Val := match e with
+| .v val => some val
+| _ => none
+
+def isValue (e : RExp) : Bool := e.asValue.isSome
+
+def normalize (e : RExp) : RExp := match e with
+| .tuple es => if es.all (λ e => e.normalize.isValue) then .v (Val.tuple (es.map (fun e => e.normalize.asValue.get!))) else .tuple es.map (λ e => e.normalize)
+| _ => e
+
+end RExp
 
 /--
   Type of Rust statements
 -/
 inductive RStmt where
-  | mk  : RExp → RStmt 
-  | lt  : RVar → RVal → RStmt
+  | mk  : RExp → RStmt
+  | lt  : RVar → Val → RStmt
 
 /--
   Function definition in Rust
@@ -56,14 +95,13 @@ inductive RStmt where
     func "Hello World" [] RExp.v 2
 -/
 structure RFunc where
-  func :: 
+  func ::
   iden : Label
   par  : List RVar
   exp  : RExp
 
 -- Program definition
 structure RProg where
-  prog :: 
+  prog ::
   foo  : List RFunc
   main : RFunc
-
