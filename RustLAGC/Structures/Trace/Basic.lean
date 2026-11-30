@@ -99,35 +99,66 @@ inductive evSym  : Prop
 inductive exten  : Prop
 
 -- Example 2.3
-def σ₀: SymState := .mk [("X", sym), ("y", val (Val.b false))]
+def σ₀: SymState := ⟨[("X", sym), ("y", val (Val.b false))].toAssocList, by decide⟩
 #check [TraceElem.event (σ₀.updateVar "y" (val (Val.b true))) ⟨"ev₀", [EvPar.var "X"]⟩ σ₀]
 
 -- Other examples
 -- Empty trace
 #check ε
 
--- Def. 2.6.
-abbrev ConcrMap := _root_.AssocList LVar Val
+/--
+  Def. 2.6. Concretization mapping: a list of mappings Var → Val without duplicate keys
+-/
+structure ConcrMap where
+  list : _root_.AssocList LVar Val
+  noDups : list.noDups
 
 namespace ConcrMap
-@[simp] def dom (ρ : ConcrMap) : List LVar := ρ.toList.map fun x => x.fst
 
-@[simp] def noDups : ConcrMap -> Bool
-| .nil => true
-| .cons x _ ρ' => ¬ρ'.contains x ∧ noDups ρ'
+instance : Repr ConcrMap where
+  reprPrec ρ n := reprPrec ρ.list.toList n
+
+@[simp] def toList (ρ : ConcrMap) := ρ.list.toList
+
+@[simp] def find? (ρ : ConcrMap) (x : LVar) : Option Val := ρ.list.find? x
+
+@[simp] def contains (ρ : ConcrMap) (x : LVar) : Bool := ρ.list.contains x
+
+@[simp] def dom (ρ : ConcrMap) : List LVar := ρ.toList.map fun x => x.fst
 
 -- Def. 2.6.
 @[simp] def isFor (ρ : ConcrMap) (σ : SymState) : Bool :=
   σ.symb.all (fun X => ρ.contains X)
   /\ σ.dom.all (fun x => ρ.contains x == (σ.find? x == some SVal.sym))
 
-@[simp] def toState (ρ : ConcrMap) : SymState := ρ.mapVal (fun _ v => (SVal.val v))
+@[simp] def toState (ρ : ConcrMap) : SymState :=
+  ⟨ρ.list.mapVal (fun _ v => (SVal.val v)), ρ.list.mapVal_preserves_noDups _ ρ.noDups⟩
+
+theorem applyOnState_noDups (ρ : ConcrMap) (σ : SymState) :
+    (ρ.toState.toList ++ (σ.toList.filter (fun (x, _) => ¬ρ.contains x))).toAssocList.noDups := by
+  have hρ := (AssocList.noDups_iff_nodup _).mp ρ.noDups
+  have hσ := (AssocList.noDups_iff_nodup _).mp σ.noDups
+  rw [AssocList.noDups_iff_nodup, List.toList_toAssocList, List.map_append, List.nodup_append]
+  refine ⟨?_, ?_, ?_⟩
+  · simpa [List.map_map, Function.comp_def] using hρ
+  · exact (List.filter_sublist.map _).nodup hσ
+  · intro a ha b hb hab
+    subst hab
+    simp only [toState, SymState.toList, AssocList.toList_mapVal, List.map_map, List.mem_map,
+      Function.comp_apply, List.mem_filter] at ha hb
+    obtain ⟨⟨k, v⟩, hk, rfl⟩ := ha
+    obtain ⟨⟨k', v'⟩, ⟨_, hnc⟩, hk'⟩ := hb
+    simp only at hk' hnc
+    subst hk'
+    simp [AssocList.contains_eq] at hnc
+    exact hnc _ v hk rfl
 
 -- Def. 2.6.
 @[simp] def applyOnState (ρ : ConcrMap) (σ : SymState) : SymState :=
-  (ρ.toState.toList ++ (σ.toList.filter (fun (x, _) => ¬ρ.contains x))).toAssocList
+  ⟨(ρ.toState.toList ++ (σ.toList.filter (fun (x, _) => ¬ρ.contains x))).toAssocList,
+    applyOnState_noDups ρ σ⟩
 
-def ρ₀ : ConcrMap := [("X", Val.z 3)].toAssocList
+def ρ₀ : ConcrMap := ⟨[("X", Val.z 3)].toAssocList, by decide⟩
 #eval applyOnState ρ₀ σ₀
 
 -- Def. 2.8.
@@ -173,9 +204,6 @@ namespace SymTrace
 | TraceElem.state _ :: τ' => eventsSurroundedByFittingStates τ'
 | TraceElem.event σ1 _ σ2 :: τ' => σ2.extends σ1 ∧ eventsSurroundedByFittingStates τ'
 | [] => true
-
-@[simp] def noDups (τ : SymTrace) : Bool :=
-  τ.states.all SymState.noDups
 
 -- Def. 2.10.
 @[simp] def wellFormed (τ : SymTrace) : Bool :=

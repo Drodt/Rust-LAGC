@@ -11,9 +11,9 @@ open SVal
 open SymState
 open SymTrace
 
-#eval (updateVar (SymState.mk []) "x" (val (Val.z 2))).toList
-#eval (updateVar [("z", sym), ("x", (val (Val.z 2)))].toAssocList "z" (val (Val.z 2))).toList
-#eval symb [("x", sym), ("y", (val (Val.b true)))].toAssocList
+#eval (updateVar SymState.empty "x" (val (Val.z 2))).toList
+#eval (updateVar ⟨[("z", sym), ("x", (val (Val.z 2)))].toAssocList, by decide⟩ "z" (val (Val.z 2))).toList
+#eval symb ⟨[("x", sym), ("y", (val (Val.b true)))].toAssocList, by decide⟩
 
 #check ε
-#check ε ++ [TraceElem.state ([("x", sym), ("y", val (Val.b true))].toAssocList)]
+#check ε ++ [TraceElem.state ⟨[("x", sym), ("y", val (Val.b true))].toAssocList, by decide⟩]

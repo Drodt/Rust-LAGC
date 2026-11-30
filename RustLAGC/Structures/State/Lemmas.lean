@@ -3,120 +3,29 @@ import RustLAGC.Structures.Value.Basic
 import RustLAGC.Structures.Value.Lemmas
 import RustLAGC.Structures.State.Basic
 
-@[simp] theorem SymState.isConcrete_empty (σ : SymState) (h : σ = AssocList.nil) : σ.isConcrete := by
+@[simp] theorem SymState.isConcrete_empty (σ : SymState) (h : σ = SymState.empty) : σ.isConcrete := by
   simp [SymState.isConcrete, SymState.symb]
   have hl : σ.toList = [] := by simp [*]
   simp [*]
 
-@[simp] theorem SymState.find_noDups (σ : SymState) (noDups : σ.noDups) (x : LVar) (sv : SVal) : (σ.find? x = some sv) ↔ ((x, sv) ∈ σ.toList) := by
-  simp [*]
-  apply Iff.intro
-  case mp =>
-    intro h
-    induction σ with
-    | nil => simp [*] at h
-    | cons x' sv' σ' ih =>
-      simp [*] at noDups
-      simp [*] at ih
-      by_cases x_eq_x' : x = x'
-      case pos =>
-        simp [*]
-        let ⟨a, h'⟩ := h
-        simp [*] at h'
-        simp [*]
-      case neg =>
-        simp [*]
-        let ⟨a, h'⟩ := h
-        let ih' := ih a
-        simp [*] at h'
-        simp [*] at ih'
-        let ne : ¬ x'=x := by
-          grind only
-        simp [*] at h'
-        simp [*]
-  case mpr =>
-    intro h
-    induction σ with
-    | nil => simp [*] at h
-    | cons x' sv' σ' ih =>
-      simp [*]
-      exists x
-      simp [*]
-      by_cases x' = x
-      case pos x_eq_x' =>
-        simp [*]
-        simp [*] at noDups
-        let noDups' := noDups.left x sv
-        simp [*] at h
-        by_cases (x, sv) ∈ σ'.toList
-        case pos h' =>
-          simp [*] at noDups'
-        case neg h' =>
-          simp [*] at h
-          simp [*]
-      case neg ne =>
-        simp [*]
-        simp [*] at noDups
-        simp [*] at ih
-        simp [*] at h
-        let ne' : ¬x=x' := by grind only
-        simp [*] at h
-        simp [*] at ih
-        let ⟨a, ih'⟩ := ih
-        simp [*]
-        grind only [→ List.find?_some]
+@[simp] theorem SymState.find_noDups (σ : SymState) (x : LVar) (sv : SVal) : (σ.find? x = some sv) ↔ ((x, sv) ∈ σ.toList) := by
+  simp only [SymState.find?, SymState.toList]
+  exact σ.list.find?_eq_some_iff_mem σ.noDups x sv
 
-theorem SymState.list_find_noDups (σ : SymState) (noDups : σ.noDups) (x : LVar) (sv : SVal) : (σ.toList.find? (fun y => y.fst == x) = some (x, sv)) ↔ ((x, sv) ∈ σ.toList) := by
-  let h := SymState.find_noDups σ noDups x sv
-  simp [*] at h
-  apply Iff.intro
-  case mp =>
-    intro find
-    induction σ with
-    | nil => simp [*] at find
-    | cons x' sv' σ' ih =>
-      by_cases x_eq_x' : x = x'
-      case pos =>
-        simp [*] at find h
-        simp [*]
-      case neg =>
-        simp [*]
-        let x'_neq_x : ¬(x' = x) := by grind only
-        simp [*] at find h noDups
-        let ih' := ih noDups.right h find
-        exact ih'
-  case mpr =>
-    intro x_in_σ
-    simp [*] at h
-    let ⟨c, h'⟩ := h
-    simp [*]
-    induction σ with
-    | nil => simp [*] at h'
-    | cons x' sv' σ' ih =>
-      simp [*] at h'
-      by_cases x'_eq_x : x' = x
-      case pos =>
-        simp [*] at h'
-        simp [*]
-      case neg =>
-        let x_neq_x' : ¬(x = x') := by grind only
-        simp [*] at h' h noDups x_in_σ
-        let ih' := ih noDups.right x_in_σ h h'
-        exact ih'
+theorem SymState.list_find_noDups (σ : SymState) (x : LVar) (sv : SVal) : (σ.toList.find? (fun y => y.fst == x) = some (x, sv)) ↔ ((x, sv) ∈ σ.toList) := by
+  rw [← SymState.find_noDups]
+  simp only [SymState.find?, SymState.toList, AssocList.find?_eq]
+  constructor
+  · intro h
+    simp [h]
+  · intro h
+    obtain ⟨p, hp, hpv⟩ := Option.map_eq_some_iff.mp h
+    have hpx : p.fst = x := by simpa using List.find?_some hp
+    obtain ⟨px, pv⟩ := p
+    simp_all
 
-theorem SymState.list_find_noDups_unique (σ : SymState) (noDups : σ.noDups) (x y : LVar) (sv : SVal) (h : σ.toList.find? (fun y => y.fst == x) = some (y, sv)) : y = x := by
-  induction σ with
-  | nil => simp [*] at h
-  | cons x' sv' σ' ih =>
-    simp [*] at h
-    by_cases x_eq_x' : x = x'
-    case pos =>
-      simp [*] at h
-      simp [*]
-    case neg =>
-      let x'_neq_x : ¬(x' = x) := by grind only
-      simp [*] at h noDups
-      apply ih noDups.right h
+theorem SymState.list_find_noDups_unique (σ : SymState) (x y : LVar) (sv : SVal) (h : σ.toList.find? (fun y => y.fst == x) = some (y, sv)) : y = x := by
+  simpa using List.find?_some h
 
 open SVal
 
@@ -130,7 +39,7 @@ open SVal
   exact h
 
 -- Prop. 3.21
-@[simp] theorem SymState.eqModR.refl (σ : SymState) (xs : List LVar) (noDups : σ.noDups) : σ.eqModR σ xs := by
+@[simp] theorem SymState.eqModR.refl (σ : SymState) (xs : List LVar) : σ.eqModR σ xs := by
   simp [*]
   apply And.intro
   case left =>
@@ -138,7 +47,6 @@ open SVal
     apply Or.inr
     exists sv
   case right =>
-    let r := Renaming.mk (fun y => y) (fun y => y) (fun y => y)
     exists Renaming.mk (fun y => y) (fun y => y) (fun y => y) (fun y => y)
     apply And.intro
     case left =>
@@ -148,49 +56,15 @@ open SVal
       case left =>
         intro x1 sv1 x1_in_σ x1_not_in_xs
         simp [*]
-        induction σ with
-        | nil => simp [*] at x1_in_σ
-        | cons x' sv' σ' ih =>
-          simp [*]
-          by_cases x1_eq_x' : x1 = x'
-          case pos =>
-            simp [*]
-            induction sv' with
-            | sym => simp [*]
-            | val v' =>
-              simp [*]
-              rw [Val.rename_id]
-          case neg =>
-            simp [BEq.beq, *]
-            simp [*] at ih x1_eq_x' noDups x1_in_σ
-            let x'_neq_x1 : ¬(x' = x1) := by grind only
-            let ih' := ih noDups.right x1_in_σ
-            simp [*]
-            simp [BEq.beq] at ih'
-            exact ih'.right
+        refine ⟨⟨sv1, x1_in_σ⟩, ?_⟩
+        generalize Option.map _ _ = o
+        rcases o with _ | _ | v <;> simp [Val.rename_id]
       case right =>
         intro x sv x_in_σ x_not_in_xs
         simp [*]
-        induction σ with
-        | nil => simp [*] at x_in_σ
-        | cons x' sv' σ' ih =>
-          simp [*]
-          by_cases x_eq_x' : x = x'
-          case pos =>
-            simp [*]
-            induction sv' with
-            | sym => simp [*]
-            | val v' =>
-              simp [*]
-              rw [Val.rename_id]
-          case neg =>
-            simp [BEq.beq, *]
-            simp [*] at ih x_eq_x' noDups x_in_σ
-            let x'_neq_x1 : ¬(x' = x) := by grind only
-            let ih' := ih noDups.right x_in_σ
-            simp [*]
-            simp [BEq.beq] at ih'
-            exact ih'.right
+        refine ⟨⟨sv, x_in_σ⟩, ?_⟩
+        generalize Option.map _ _ = o
+        rcases o with _ | _ | v <;> simp [Val.rename_id]
 
 @[simp] theorem SymState.eqModR.symm (σ1 σ2 : SymState) (xs : List LVar) : σ1.eqModR σ2 xs → σ2.eqModR σ1 xs := by
   simp [*]
@@ -240,7 +114,7 @@ open SVal
             let h10' := h10 x sv x_in_σ1 x_not_in_xs
             simp [*]
 
-@[simp] theorem SymState.eqModR_trans (σ1 σ2 σ3 : SymState) (xs : List LVar) (noDups1 : σ1.noDups) (noDups3 : σ3.noDups) : σ1.eqModR σ2 xs ∧ σ2.eqModR σ3 xs → σ1.eqModR σ3 xs := by
+@[simp] theorem SymState.eqModR_trans (σ1 σ2 σ3 : SymState) (xs : List LVar) : σ1.eqModR σ2 xs ∧ σ2.eqModR σ3 xs → σ1.eqModR σ3 xs := by
   intro ⟨h1, h2⟩
   simp [*]
   apply And.intro
@@ -346,7 +220,7 @@ open SVal
                 simp [*]
                 let ⟨sv'', r2r1x_in_σ3⟩ := h2''.left
                 let find_σ3_sv'' : σ3.toList.find? (fun l => l.fst == (r2.var (r1.var x))) = some ((r2.var (r1.var x)), sv'') := by
-                  let find := SymState.list_find_noDups σ3 noDups3 (r2.var (r1.var x)) sv''
+                  let find := SymState.list_find_noDups σ3 (r2.var (r1.var x)) sv''
                   simp [*] at find
                   exact find
                 simp [*] at find_σ3_sv''
@@ -380,7 +254,7 @@ open SVal
                 simp [*]
                 let ⟨sv'', r1r2x_in_σ3⟩ := h1''.left
                 let find_σ1_sv'' : σ1.toList.find? (fun l => l.fst == (r1.varInv (r2.varInv x))) = some ((r1.varInv (r2.varInv x)), sv'') := by
-                  let find := SymState.list_find_noDups σ1 noDups1 (r1.varInv (r2.varInv x)) sv''
+                  let find := SymState.list_find_noDups σ1 (r1.varInv (r2.varInv x)) sv''
                   simp [*] at find
                   exact find
                 simp [*] at find_σ1_sv''

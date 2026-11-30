@@ -201,6 +201,99 @@ with key equal to `a` to have key `a` and value `b`.
   else
     cons k v m
 
+@[simp] def noDups [BEq α] [LawfulBEq α] (m : AssocList α β) : Bool := match m with
+| AssocList.nil => true
+| AssocList.cons x _ lst' => ¬lst'.contains x ∧ noDups lst'
+
+theorem contains_replace [BEq α] [LawfulBEq α] (a k : α) (v : β) (l : AssocList α β) :
+    (l.replace k v).contains a = l.contains a := by
+  induction l with
+  | nil => rfl
+  | cons k' v' t ih =>
+    simp only [replace]
+    split
+    case h_1 heq =>
+      rw [eq_of_beq heq]
+      simp
+    case h_2 =>
+      simp only [contains_eq, toList, List.any_cons] at ih ⊢
+      rw [ih]
+
+@[simp] theorem replace_preserves_noDups [BEq α] [LawfulBEq α] (m : AssocList α β) (k : α) (v : β) (hND : m.noDups) :
+  (m.replace k v).noDups := by
+  induction m
+  case nil =>
+    simp [*]
+  case cons hk hv t ih =>
+    simp [*]
+    by_cases hk == k
+    case pos h =>
+      simp [*] at h
+      simp [*] at hND
+      simp [*]
+      exact hND.left
+    case neg h =>
+      split
+      case h_1 x heq =>
+        simp [*] at heq
+      case h_2 x heq =>
+        simp only [noDups, contains_replace]
+        simp [*, -contains_eq] at hND
+        obtain ⟨hNotIn, hTail⟩ := hND
+        simp only [contains_eq] at hNotIn
+        simp [ih hTail, hNotIn]
+
+@[simp] theorem insert_preserves_noDups [BEq α] [LawfulBEq α] (m : AssocList α β) (k : α) (v : β) (hND : m.noDups) :
+  (m.insert k v).noDups := by
+  simp [*]
+  split
+  case isTrue => simp [*]
+  case isFalse h =>
+    simp [*] at *
+    intro x y xy_in_l
+    let h' := h y
+    intro x_k
+    rw [x_k] at xy_in_l
+    simp [*] at xy_in_l
+
+theorem find?_eq_some_iff_mem [BEq α] [LawfulBEq α] (l : AssocList α β) (hND : l.noDups)
+    (a : α) (b : β) : l.find? a = some b ↔ (a, b) ∈ l.toList := by
+  induction l with
+  | nil => simp
+  | cons k v t ih =>
+    simp only [noDups, decide_eq_true_eq] at hND
+    by_cases hk : k = a
+    · subst hk
+      simp only [contains_eq, List.any_eq_true, beq_iff_eq, Prod.exists,
+        not_exists] at hND
+      simp only [find?, beq_self_eq_true, Option.some.injEq, toList, List.mem_cons,
+        Prod.mk.injEq, true_and]
+      constructor
+      · intro h; exact Or.inl h.symm
+      · rintro (h | h)
+        · exact h.symm
+        · exact absurd h (fun h => hND.1 _ _ ⟨h, rfl⟩)
+    · simp only [find?, beq_eq_false_iff_ne.mpr hk, toList, List.mem_cons, Prod.mk.injEq,
+        Ne.symm hk, false_and, false_or]
+      exact ih hND.2
+
+theorem noDups_iff_nodup [BEq α] [LawfulBEq α] (l : AssocList α β) :
+    l.noDups ↔ (l.toList.map (·.1)).Nodup := by
+  induction l with
+  | nil => simp
+  | cons k v t ih =>
+    simp only [noDups, decide_eq_true_eq, toList, List.map_cons, List.nodup_cons, ← ih]
+    simp [contains_eq]
+
+theorem contains_mapVal [BEq α] (f : α → β → δ) (a : α) (l : AssocList α β) :
+    (l.mapVal f).contains a = l.contains a := by
+  simp [contains_eq, List.any_map, Function.comp_def]
+
+theorem mapVal_preserves_noDups [BEq α] [LawfulBEq α] (f : α → β → δ) (l : AssocList α β)
+    (hND : l.noDups) : (l.mapVal f).noDups := by
+  rw [noDups_iff_nodup] at *
+  simpa [List.map_map, Function.comp_def] using hND
+
 /-- `O(n)`. Remove the first entry in the list with key equal to `a`. -/
 @[specialize, simp] def eraseP (p : α → β → Bool) : AssocList α β → AssocList α β
   | nil         => nil
