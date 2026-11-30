@@ -18,7 +18,7 @@ open Lean
 open SVal
 open SymTrace
 
-open RVal
+open Val
 open RStmt
 
 /--
@@ -29,5 +29,5 @@ open RStmt
 -- Contirnuation Marker bauen
 def eval (σ : SymState) (e : RExp) : List SymTrace × ContMarker := match e with
   | .v a   => ([ singleton σ ], ⟨ .v a ⟩)
-  | .not a => ([ singleton σ ], ⟨ .v <| .bool false ⟩)
+  | .not a => ([ singleton σ ], ⟨ .v <| .b false ⟩)
   | _ => sorry

@@ -75,9 +75,29 @@ def asValue (e : RExp) : Option Val := match e with
 
 def isValue (e : RExp) : Bool := e.asValue.isSome
 
+/--
+  Normalizes tuple and array expressions: the elements are normalized first, and if all of them
+  are then values, the expression becomes `RExp.v` of the corresponding tuple/array value.
+  `es.attach` gives each recursive call the proof `e ∈ es`, which is what Lean needs to show
+  `sizeOf e < sizeOf (.tuple es)`.
+-/
 def normalize (e : RExp) : RExp := match e with
-| .tuple es => if es.all (λ e => e.normalize.isValue) then .v (Val.tuple (es.map (fun e => e.normalize.asValue.get!))) else .tuple es.map (λ e => e.normalize)
-| _ => e
+| .tuple es =>
+  let es' := es.attach.map (fun ⟨e, _⟩ => e.normalize)
+  match es'.mapM asValue with
+  | some vs => .v (.tuple vs)
+  | none => .tuple es'
+| .arr es =>
+  let es' := es.attach.map (fun ⟨e, _⟩ => e.normalize)
+  match es'.mapM asValue with
+  | some vs => .v (.arr vs)
+  | none => .arr es'
+| .not e' => .not e'.normalize
+| .op e1 o e2 => .op e1.normalize o e2.normalize
+| .ife e1 e2 e3 => .ife e1.normalize e2.normalize e3.normalize
+| .loop lbl body => .loop lbl body.normalize
+| .panic => .panic
+| e => e
 
 end RExp
 
