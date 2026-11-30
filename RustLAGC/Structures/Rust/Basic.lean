@@ -99,6 +99,8 @@ def normalize (e : RExp) : RExp := match e with
 | .panic => .panic
 | e => e
 
+@[simp] def isNormalized (e : RExp) : Bool := e.normalize = e
+
 end RExp
 
 /--

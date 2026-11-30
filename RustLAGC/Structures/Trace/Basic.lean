@@ -32,6 +32,8 @@ deriving instance BEq for EvPar
 inductive EventMarker where
   | mk : String → List EvPar → EventMarker
 
+@[simp] def EventMarker.panicEv := EventMarker.mk "panicEv" []
+
 @[simp] def EventMarker.vars (ev : EventMarker) : List LVar := match ev with
 | mk _ eps => eps.filterMap (fun ep => match ep with
   | EvPar.var x => some x

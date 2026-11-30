@@ -58,8 +58,13 @@ inductive SVal where
 | sym :  SVal               -- Equivalent to *
 | val : Val -> SVal
 
-deriving instance Repr, DecidableEq for SVal
+deriving instance Repr, DecidableEq, Inhabited for SVal
 
+def SVal.asVal (sv : SVal) := match sv with
+| .sym => none
+| .val v => some v
+
+def SVal.asVal! (sv : SVal) : Val := sv.asVal.get!
 
 -- Def. 3.19
 structure Renaming where

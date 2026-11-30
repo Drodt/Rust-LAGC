@@ -19,6 +19,8 @@ namespace SymState
 
 @[simp] def find? (σ : SymState) (x : LVar) : Option SVal := σ.list.find? x
 
+@[simp] def find! (σ : SymState) (x : LVar) : SVal := (σ.list.find? x).get!
+
 @[simp] def all (σ : SymState) := σ.list.all
 
 @[simp] def insert (σ : SymState) (x : LVar) (sv : SVal) : SymState :=
