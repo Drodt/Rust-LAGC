@@ -1,11 +1,11 @@
 -- This module serves as the root of the `RustLAGC` library. Import modules here that should be built as part of the library.
 -- import RustLAGC.While
 
-import RustLAGC.Structures.Rust
+import RustLAGC.Structures.Rust.Basic
 import RustLAGC.Structures.Value.Basic
 import RustLAGC.Structures.State.Basic
 import RustLAGC.Structures.Trace.Basic
-import RustLAGC.Eval
+import RustLAGC.Eval.Basic
 
 open SVal
 open SymState

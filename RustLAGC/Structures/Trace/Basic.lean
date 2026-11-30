@@ -11,7 +11,7 @@ import RustLAGC.Structures.Value.Basic
 import RustLAGC.Structures.Value.Lemmas
 import RustLAGC.Structures.State.Basic
 import RustLAGC.Structures.State.Lemmas
-import RustLAGC.Structures.Rust
+import RustLAGC.Structures.Rust.Basic
 
 open Std
 open Lean

@@ -10,7 +10,7 @@ import Lean.Data.AssocList
 import RustLAGC.Structures.Value.Basic
 import RustLAGC.Structures.State.Basic
 import RustLAGC.Structures.Trace.Basic
-import RustLAGC.Structures.Rust
+import RustLAGC.Structures.Rust.Basic
 
 open Std
 open Lean
