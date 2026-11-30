@@ -26,4 +26,20 @@ theorem normalize_transformsTupleOfVal (es : List RExp) (allVal : es.all isValue
     have := List.all_eq_true.mp allVal e he
     cases e <;> simp_all [isValue, asValue]
 
+/-- If every element is a fixpoint of `normalize`, normalizing the elements again changes nothing. -/
+private theorem attach_map_normalize_of_fixed (es : List RExp)
+    (ih : ∀ e ∈ es, e.normalize.normalize = e.normalize) :
+    ((es.attach.map fun ⟨e, _⟩ => e.normalize).attach.map fun ⟨e, _⟩ => e.normalize)
+      = es.attach.map fun ⟨e, _⟩ => e.normalize := by
+  simp only [List.attach_map_val (f := normalize), List.map_map]
+  exact List.map_congr_left ih
+
+@[simp] theorem normalize_isNormalized (e : RExp) : e.normalize.isNormalized := by
+  simp only [isNormalized, decide_eq_true_eq]
+  induction e with
+  | tuple es ih | arr es ih =>
+    rw [normalize]
+    split <;> simp only [normalize, attach_map_normalize_of_fixed es ih, *]
+  | _ => simp [normalize, *]
+
 end RExp
