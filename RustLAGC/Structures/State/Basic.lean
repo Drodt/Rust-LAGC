@@ -59,7 +59,7 @@ instance : Inhabited SymState where
   (fun x v => σ2.find? x == some v)
 
 instance : BEq SymState where
-  beq (σ1 σ2 : SymState) : Bool := σ1.dom == σ2.dom ∧ σ2.extends σ1
+  beq (σ1 σ2 : SymState) : Bool := σ1.dom.all (λ x => x ∈ σ2.dom) ∧ σ2.dom.all (λ x => x ∈ σ1.dom) ∧ σ2.extends σ1
 
 -- Def. 3.20
 @[simp] def SymState.eqModR (σ1 σ2 : SymState) (xs : List LVar) : Prop :=
