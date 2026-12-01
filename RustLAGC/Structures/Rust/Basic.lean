@@ -49,10 +49,13 @@ inductive RExp where
   | arr   : List RExp → RExp
   | refS : RExp → RExp
   | refM : RExp → RExp
+  | assign : RExp → RExp → RExp
   deriving Inhabited
 end
 
 derive_deceq RExp
+
+def RExp.unit : RExp := RExp.v (Val.tuple [])
 
 /-- Binding strength of a binary operator, following Rust (`*` binds tighter than `+`, `-`). -/
 def ROp.prec : ROp → Nat
@@ -65,7 +68,8 @@ open Std in
   Pretty-printer for expressions in Rust-like syntax, e.g.
   `if !b { (x + 1, [tt, ff]) } else { panic!() }`.
   Values are printed with the `Repr Val` instance. Parentheses are only added where
-  precedence requires them; `if`/`loop` are parenthesized when used as an operand.
+  precedence requires them; `if`, `loop` and assignments `lhs = rhs` are parenthesized when
+  used as an operand.
 -/
 def RExp.reprPrec : RExp → Nat → Format
   | .v val, p => Repr.reprPrec val p
@@ -85,6 +89,10 @@ def RExp.reprPrec : RExp → Nat → Format
     let lbl' := if lbl.startsWith "'" then lbl else "'" ++ lbl
     let f := lbl' ++ ": loop { " ++ RExp.reprPrec body 0 ++ " }"
     if p > 0 then Format.paren f else f
+  | .assign lhs rhs, p =>
+    -- assignment binds weakest, so it is parenthesized inside any other operator
+    let f := RExp.reprPrec lhs 1 ++ " = " ++ RExp.reprPrec rhs 0
+    if p > 0 then Format.paren f else f
   | .panic, _ => "panic!()"
   | .tuple es, _ =>
     Format.paren (Format.joinSep (es.attach.map fun ⟨e, _⟩ => RExp.reprPrec e 0) ("," ++ Format.line))
@@ -102,6 +110,10 @@ instance : Repr RExp where
 -- Prints `(&x, &mut (y + 1))`
 #eval RExp.tuple [.refS (.x "x"), .refM (.op (.x "y") .add (.v (.z 1)))]
 
+-- Prints `if b { x = x * 2 } else { !(y = tt) }`
+#eval RExp.ife (.x "b") (.assign (.x "x") (.op (.x "x") .mul (.v (.z 2))))
+  (.not (.assign (.x "y") (.v (.b true))))
+
 @[elab_as_elim, induction_eliminator]
 def RExp.induction {motive : RExp -> Sort v}
   (v : ∀ val : Val, motive (RExp.v val))
@@ -115,27 +127,32 @@ def RExp.induction {motive : RExp -> Sort v}
   (arr : ∀ vs : List RExp, (∀ v ∈ vs, motive v) → motive (RExp.arr vs))
   (refS : ∀ e : RExp, motive e → motive (RExp.refS e))
   (refM : ∀ e : RExp, motive e → motive (RExp.refM e))
+  (assign : ∀ e1 e2 : RExp, motive e1 → motive e2 → motive (RExp.assign e1 e2))
   (e : RExp) : motive e := match e with
   | .v val => v val
   | .x y => pv y
-  | .not e' => not e' (@induction motive v pv not op ife loop panic tuple arr refS refM e')
-  | .refS e' => refS e' (@induction motive v pv not op ife loop panic tuple arr refS refM e')
-  | .refM e' => refM e' (@induction motive v pv not op ife loop panic tuple arr refS refM e')
+  | .not e' => not e' (@induction motive v pv not op ife loop panic tuple arr refS refM assign e')
+  | .refS e' => refS e' (@induction motive v pv not op ife loop panic tuple arr refS refM assign e')
+  | .refM e' => refM e' (@induction motive v pv not op ife loop panic tuple arr refS refM assign e')
   | .op e1 o e2 =>
       op o e1 e2
-        (@induction motive v pv not op ife loop panic tuple arr refS refM e1)
-        (@induction motive v pv not op ife loop panic tuple arr refS refM e2)
+        (@induction motive v pv not op ife loop panic tuple arr refS refM assign e1)
+        (@induction motive v pv not op ife loop panic tuple arr refS refM assign e2)
   | .ife e1 e2 e3 =>
       ife e1 e2 e3
-        (@induction motive v pv not op ife loop panic tuple arr refS refM e1)
-        (@induction motive v pv not op ife loop panic tuple arr refS refM e2)
-        (@induction motive v pv not op ife loop panic tuple arr refS refM e3)
+        (@induction motive v pv not op ife loop panic tuple arr refS refM assign e1)
+        (@induction motive v pv not op ife loop panic tuple arr refS refM assign e2)
+        (@induction motive v pv not op ife loop panic tuple arr refS refM assign e3)
   | .loop lbl e' =>
     loop lbl e'
-      (@induction motive v pv not op ife loop panic tuple arr refS refM e')
+      (@induction motive v pv not op ife loop panic tuple arr refS refM assign e')
   | .panic => panic
-  | .tuple vs => tuple vs fun x _ => @induction motive v pv not op ife loop panic tuple arr refS refM x
-  | .arr vs => arr vs fun x _ => @induction motive v pv not op ife loop panic tuple arr refS refM x
+  | .tuple vs => tuple vs fun x _ => @induction motive v pv not op ife loop panic tuple arr refS refM assign x
+  | .arr vs => arr vs fun x _ => @induction motive v pv not op ife loop panic tuple arr refS refM assign x
+  | .assign e1 e2 =>
+      assign e1 e2
+        (@induction motive v pv not op ife loop panic tuple arr refS refM assign e1)
+        (@induction motive v pv not op ife loop panic tuple arr refS refM assign e2)
 
 namespace RExp
 
@@ -166,6 +183,9 @@ def normalize (e : RExp) : RExp := match e with
 | .op e1 o e2 => .op e1.normalize o e2.normalize
 | .ife e1 e2 e3 => .ife e1.normalize e2.normalize e3.normalize
 | .loop lbl body => .loop lbl body.normalize
+| .refS e' => .refS e'.normalize
+| .refM e' => .refM e'.normalize
+| .assign e1 e2 => .assign e1.normalize e2.normalize
 | .panic => .panic
 | e => e
 

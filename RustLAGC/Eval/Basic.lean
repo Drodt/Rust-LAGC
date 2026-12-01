@@ -123,6 +123,10 @@ def eval (σ : SymState) (e : RExp) : List ContTr := match e with
   | .ife (.v (.b false)) _ e3 => [(singleton σ, ⟨ e3 ⟩ )]
   | .ife (.v _) _ _ => panic! "expected boolean condition"
   | .ife e1 e2 e3 => replaceCont (eval σ e1) (.ife · e2 e3)
+  -- assignments
+  | .assign (.x y) (.v vl) => [([TraceElem.state σ, TraceElem.state (σ.insert y (.val vl))], ⟨ .unit ⟩)]
+  | .assign e1 (.v vl) => replaceCont (eval σ e1) (.assign · (.v vl))
+  | .assign e1 e2 => replaceCont (eval σ e2) (.assign e1 ·)
   -- loop
   | .loop _ _ => panic! "loops to be supported"
   -- panic
@@ -151,3 +155,8 @@ termination_by e
 
 -- Example 3.3
 #eval eval (SymState.empty.insert "arr" (SVal.val (.arr [.z 8, .z 8, .z 8]))) (.refM (.x "arr"))
+
+-- Example 3.4
+#eval eval (SymState.empty.insert "b" (SVal.val (.b false))) (.assign (.x "c") (.not (.x "b")))
+#eval eval (SymState.empty.insert "b" (SVal.val (.b false))) (.assign (.x "c") (.not (.v (.b false))))
+#eval eval (SymState.empty.insert "b" (SVal.val (.b false))) (.assign (.x "c") (.v (.b true)))
