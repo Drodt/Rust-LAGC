@@ -47,6 +47,8 @@ inductive RExp where
   | panic : RExp
   | tuple : List RExp → RExp
   | arr   : List RExp → RExp
+  | refS : RExp → RExp
+  | refM : RExp → RExp
   deriving Inhabited
 end
 
@@ -69,6 +71,8 @@ def RExp.reprPrec : RExp → Nat → Format
   | .v val, p => Repr.reprPrec val p
   | .x y, _ => Format.text y
   | .not e, _ => "!" ++ RExp.reprPrec e max_prec
+  | .refS e, _ => "&" ++ RExp.reprPrec e max_prec
+  | .refM e, _ => "&mut " ++ RExp.reprPrec e max_prec
   | .op e1 o e2, p =>
     -- binary operators are left-associative
     let f := RExp.reprPrec e1 o.prec ++ " " ++ repr o ++ " " ++ RExp.reprPrec e2 (o.prec + 1)
@@ -95,6 +99,9 @@ instance : Repr RExp where
   (.tuple [.op (.x "x") .mul (.op (.x "y") .add (.v (.z 1))), .arr [.v (.z 8), .v (.b true)]])
   (.loop "l" .panic)
 
+-- Prints `(&x, &mut (y + 1))`
+#eval RExp.tuple [.refS (.x "x"), .refM (.op (.x "y") .add (.v (.z 1)))]
+
 @[elab_as_elim, induction_eliminator]
 def RExp.induction {motive : RExp -> Sort v}
   (v : ∀ val : Val, motive (RExp.v val))
@@ -106,16 +113,29 @@ def RExp.induction {motive : RExp -> Sort v}
   (panic : motive RExp.panic)
   (tuple : ∀ vs : List RExp, (∀ v ∈ vs, motive v) → motive (RExp.tuple vs))
   (arr : ∀ vs : List RExp, (∀ v ∈ vs, motive v) → motive (RExp.arr vs))
+  (refS : ∀ e : RExp, motive e → motive (RExp.refS e))
+  (refM : ∀ e : RExp, motive e → motive (RExp.refM e))
   (e : RExp) : motive e := match e with
   | .v val => v val
   | .x y => pv y
-  | .not e' => not e' (@induction motive v pv not op ife loop panic tuple arr e')
-  | .op e1 o e2 => op o e1 e2 (@induction motive v pv not op ife loop panic tuple arr e1) (@induction motive v pv not op ife loop panic tuple arr e2)
-  | .ife e1 e2 e3 => ife e1 e2 e3 (@induction motive v pv not op ife loop panic tuple arr e1) (@induction motive v pv not op ife loop panic tuple arr e2) (@induction motive v pv not op ife loop panic tuple arr e3)
-  | .loop lbl e' => loop lbl e' (@induction motive v pv not op ife loop panic tuple arr e')
+  | .not e' => not e' (@induction motive v pv not op ife loop panic tuple arr refS refM e')
+  | .refS e' => refS e' (@induction motive v pv not op ife loop panic tuple arr refS refM e')
+  | .refM e' => refM e' (@induction motive v pv not op ife loop panic tuple arr refS refM e')
+  | .op e1 o e2 =>
+      op o e1 e2
+        (@induction motive v pv not op ife loop panic tuple arr refS refM e1)
+        (@induction motive v pv not op ife loop panic tuple arr refS refM e2)
+  | .ife e1 e2 e3 =>
+      ife e1 e2 e3
+        (@induction motive v pv not op ife loop panic tuple arr refS refM e1)
+        (@induction motive v pv not op ife loop panic tuple arr refS refM e2)
+        (@induction motive v pv not op ife loop panic tuple arr refS refM e3)
+  | .loop lbl e' =>
+    loop lbl e'
+      (@induction motive v pv not op ife loop panic tuple arr refS refM e')
   | .panic => panic
-  | .tuple vs => tuple vs fun x _ => @induction motive v pv not op ife loop panic tuple arr x
-  | .arr vs => arr vs fun x _ => @induction motive v pv not op ife loop panic tuple arr x
+  | .tuple vs => tuple vs fun x _ => @induction motive v pv not op ife loop panic tuple arr refS refM x
+  | .arr vs => arr vs fun x _ => @induction motive v pv not op ife loop panic tuple arr refS refM x
 
 namespace RExp
 

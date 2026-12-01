@@ -85,6 +85,12 @@ def eval (σ : SymState) (e : RExp) : List ContTr := match e with
   | .not (.v (.b true)) => [(singleton σ, ⟨ .v (.b false) ⟩ )]
   | .not (.v (.b false)) => [(singleton σ, ⟨ .v (.b true) ⟩ )]
   | .not e' => replaceCont (eval σ e') .not
+  -- ref s
+  | .refS (.x y) => [(singleton σ, ⟨ .v (.refS (Place.pV y) ⟨ "fresh" ⟩) ⟩)]
+  | .refS e' => replaceCont (eval σ e') .refS
+  -- ref m
+  | .refM (.x y) => [(singleton σ, ⟨ .v (.refM (Place.pV y) ⟨ "fresh" ⟩) ⟩)]
+  | .refM e' => replaceCont (eval σ e') .refM
   -- addition
   | .op (.v (.z n1)) ROp.add (.v (.z n2)) =>
       if n1 + n2 ≤ 255
@@ -138,4 +144,10 @@ def eval (σ : SymState) (e : RExp) : List ContTr := match e with
       | none => panic! "unreachable: array element is neither a value nor evaluable"
 termination_by e
 
+-- Example 3.2
 #eval eval (SymState.empty.insert "b" (SVal.val (.b false))) (.x "b")
+#eval eval (SymState.empty.insert "b" (SVal.val (.b false))) (.not (.v (.b false)))
+#eval eval (SymState.empty.insert "b" (SVal.val (.b false))) (.not (.x "b"))
+
+-- Example 3.3
+#eval eval (SymState.empty.insert "arr" (SVal.val (.arr [.z 8, .z 8, .z 8]))) (.refM (.x "arr"))
