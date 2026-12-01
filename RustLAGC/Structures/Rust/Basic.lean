@@ -162,6 +162,15 @@ def asValue (e : RExp) : Option Val := match e with
 
 def isValue (e : RExp) : Bool := e.asValue.isSome
 
+def isPlaceExp (e : RExp) : Bool := match e with
+| .x _ => true
+| _ => false
+
+def isAssignExp (e : RExp) : Bool := e.isPlaceExp || match e with
+| .tuple es => es.all isAssignExp
+| .arr es => es.all isAssignExp
+| _ => false
+
 /--
   Normalizes tuple and array expressions: the elements are normalized first, and if all of them
   are then values, the expression becomes `RExp.v` of the corresponding tuple/array value.

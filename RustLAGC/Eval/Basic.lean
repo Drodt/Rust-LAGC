@@ -70,6 +70,8 @@ theorem splitExprList_eq {es pre post : List RExp} {e : RExp}
       obtain ⟨rfl, rfl, rfl⟩ := h
       simp
 
+abbrev HoleExp := RExp → RExp
+
 /--
   Local evaluation function
 -/
