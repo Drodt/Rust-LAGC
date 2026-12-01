@@ -47,10 +47,53 @@ inductive RExp where
   | panic : RExp
   | tuple : List RExp → RExp
   | arr   : List RExp → RExp
-  deriving Inhabited, Repr
+  deriving Inhabited
 end
 
 derive_deceq RExp
+
+/-- Binding strength of a binary operator, following Rust (`*` binds tighter than `+`, `-`). -/
+def ROp.prec : ROp → Nat
+  | .add => 65
+  | .sub => 65
+  | .mul => 70
+
+open Std in
+/--
+  Pretty-printer for expressions in Rust-like syntax, e.g.
+  `if !b { (x + 1, [tt, ff]) } else { panic!() }`.
+  Values are printed with the `Repr Val` instance. Parentheses are only added where
+  precedence requires them; `if`/`loop` are parenthesized when used as an operand.
+-/
+def RExp.reprPrec : RExp → Nat → Format
+  | .v val, p => Repr.reprPrec val p
+  | .x y, _ => Format.text y
+  | .not e, _ => "!" ++ RExp.reprPrec e max_prec
+  | .op e1 o e2, p =>
+    -- binary operators are left-associative
+    let f := RExp.reprPrec e1 o.prec ++ " " ++ repr o ++ " " ++ RExp.reprPrec e2 (o.prec + 1)
+    if p > o.prec then Format.paren f else f
+  | .ife c t e, p =>
+    let f := "if " ++ RExp.reprPrec c 0 ++ " { " ++ RExp.reprPrec t 0 ++ " } else { "
+      ++ RExp.reprPrec e 0 ++ " }"
+    if p > 0 then Format.paren f else f
+  | .loop lbl body, p =>
+    let lbl' := if lbl.startsWith "'" then lbl else "'" ++ lbl
+    let f := lbl' ++ ": loop { " ++ RExp.reprPrec body 0 ++ " }"
+    if p > 0 then Format.paren f else f
+  | .panic, _ => "panic!()"
+  | .tuple es, _ =>
+    Format.paren (Format.joinSep (es.attach.map fun ⟨e, _⟩ => RExp.reprPrec e 0) ("," ++ Format.line))
+  | .arr es, _ =>
+    Format.bracket "[" (Format.joinSep (es.attach.map fun ⟨e, _⟩ => RExp.reprPrec e 0) ("," ++ Format.line)) "]"
+
+instance : Repr RExp where
+  reprPrec := RExp.reprPrec
+
+-- Prints `if !b { (x * (y + 1), [8, tt]) } else { 'l: loop { panic!() } }`
+#eval RExp.ife (.not (.x "b"))
+  (.tuple [.op (.x "x") .mul (.op (.x "y") .add (.v (.z 1))), .arr [.v (.z 8), .v (.b true)]])
+  (.loop "l" .panic)
 
 @[elab_as_elim, induction_eliminator]
 def RExp.induction {motive : RExp -> Sort v}
