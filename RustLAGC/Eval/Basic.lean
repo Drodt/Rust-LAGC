@@ -248,6 +248,10 @@ theorem next_wf (e e' : RExp) (stop : RExp → Bool) (he : HoleExp) (res : nextE
         obtain ⟨_, _, _, hs'⟩ := splitExprList_some hall
         simp [hs'] at hs
 
+/-- If `nextExp` returns the identity hole, the selected expression is `e` itself. -/
+theorem next_id (e e' : RExp) (stop : RExp → Bool) (res : nextExp e stop = (e', id)) : e' = e :=
+  next_wf e e' stop id res
+
 /--
   Local evaluation function
 -/
