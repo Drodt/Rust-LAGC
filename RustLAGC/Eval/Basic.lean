@@ -24,12 +24,46 @@ open RStmt
 def replaceCont (T : List (SymTrace × ContMarker)) (m : RExp → RExp) : List (SymTrace × ContMarker) :=
   T.map (fun (τ, ⟨e⟩) => (τ, ⟨ m e ⟩))
 
+/--
+  Splits a list of expressions at its first element that is not yet a value:
+  `splitExprList es = (pre, some e, post)` means `es = pre ++ e :: post`, every element of `pre`
+  is a value and `e` is not. If all elements are values, the result is `(es, none, [])`.
+-/
 def splitExprList (es : List RExp) : (List RExp × (Option RExp) × List RExp) := match es with
 | [] => ([], none, [])
 | e :: es' =>
     if e.isValue
-      then ([], some e, es')
-      else (e :: (splitExprList es').1, (splitExprList es').2.1, (splitExprList es').2.2)
+      then (e :: (splitExprList es').1, (splitExprList es').2.1, (splitExprList es').2.2)
+      else ([], some e, es')
+
+/-- The expression picked by `splitExprList` is an element of the list. Used for termination of `eval`. -/
+theorem splitExprList_mem {es pre post : List RExp} {e : RExp}
+    (h : splitExprList es = (pre, some e, post)) : e ∈ es := by
+  induction es generalizing pre with
+  | nil => simp [splitExprList] at h
+  | cons e' es' ih =>
+    unfold splitExprList at h
+    split at h
+    · simp only [Prod.mk.injEq] at h
+      obtain ⟨-, h2, h3⟩ := h
+      exact List.mem_cons_of_mem _ (ih (pre := (splitExprList es').1) (Prod.ext rfl (Prod.ext h2 h3)))
+    · simp only [Prod.mk.injEq, Option.some.injEq] at h
+      simp [h.2.1]
+
+/-- `splitExprList` really splits the list: `es = pre ++ e :: post`. -/
+theorem splitExprList_eq {es pre post : List RExp} {e : RExp}
+    (h : splitExprList es = (pre, some e, post)) : es = pre ++ e :: post := by
+  induction es generalizing pre with
+  | nil => simp [splitExprList] at h
+  | cons e' es' ih =>
+    unfold splitExprList at h
+    split at h
+    · simp only [Prod.mk.injEq] at h
+      obtain ⟨rfl, h2, h3⟩ := h
+      exact congrArg (e' :: ·) (ih (pre := (splitExprList es').1) (Prod.ext rfl (Prod.ext h2 h3)))
+    · simp only [Prod.mk.injEq, Option.some.injEq] at h
+      obtain ⟨rfl, rfl, rfl⟩ := h
+      simp
 
 /--
   Local evaluation function
@@ -39,7 +73,7 @@ def splitExprList (es : List RExp) : (List RExp × (Option RExp) × List RExp) :
 -- Contirnuation Marker bauen
 def eval (σ : SymState) (e : RExp) : List (SymTrace × ContMarker) := match e with
   -- val
-  | .v a   => []
+  | .v _   => []
   -- pv
   | .x y => [(singleton σ, ⟨ .v (σ.find! y).asVal! ⟩) ]
   -- not
@@ -51,37 +85,50 @@ def eval (σ : SymState) (e : RExp) : List (SymTrace × ContMarker) := match e w
       if n1 + n2 ≤ 255
         then [(singleton σ, ⟨ .v (.z (n1 + n2)) ⟩ )]
         else [(singleton σ, ⟨ .panic ⟩ )]
-  | .op (.v (.z n1)) ROp.add (.v _) => panic! "cannot add number and other value"
+  | .op (.v (.z _)) ROp.add (.v _) => panic! "cannot add number and other value"
   | .op (.v (.z n1)) ROp.add e2 => replaceCont (eval σ e2) (.op (.v (.z n1)) ROp.add ·)
-  | .op (.v _) ROp.add e2 => panic! "cannot only add numbers"
+  | .op (.v _) ROp.add _ => panic! "cannot only add numbers"
   | .op e1 ROp.add e2 => replaceCont (eval σ e1) (.op · ROp.add e2)
   -- subtraction
   | .op (.v (.z n1)) ROp.sub (.v (.z n2)) =>
       if n1 - n2 ≥ 0
         then [(singleton σ, ⟨ .v (.z (n1 - n2)) ⟩ )]
         else [(singleton σ, ⟨ .panic ⟩ )]
-  | .op (.v (.z n1)) ROp.sub (.v _) => panic! "cannot subtract number and other value"
+  | .op (.v (.z _)) ROp.sub (.v _) => panic! "cannot subtract number and other value"
   | .op (.v (.z n1)) ROp.sub e2 => replaceCont (eval σ e2) (.op (.v (.z n1)) ROp.sub ·)
-  | .op (.v _) ROp.sub e2 => panic! "cannot only subtract numbers"
+  | .op (.v _) ROp.sub _ => panic! "cannot only subtract numbers"
   | .op e1 ROp.sub e2 => replaceCont (eval σ e1) (.op · ROp.sub e2)
   -- multiplication
   | .op (.v (.z n1)) ROp.mul (.v (.z n2)) =>
       if n1 * n2 ≤ 255
         then [(singleton σ, ⟨ .v (.z (n1 * n2)) ⟩ )]
         else [(singleton σ, ⟨ .panic ⟩ )]
-  | .op (.v (.z n1)) ROp.mul (.v _) => panic! "cannot multiply number and other value"
+  | .op (.v (.z _)) ROp.mul (.v _) => panic! "cannot multiply number and other value"
   | .op (.v (.z n1)) ROp.mul e2 => replaceCont (eval σ e2) (.op (.v (.z n1)) ROp.mul ·)
-  | .op (.v _) ROp.mul e2 => panic! "cannot only multiply numbers"
+  | .op (.v _) ROp.mul _ => panic! "cannot only multiply numbers"
   | .op e1 ROp.mul e2 => replaceCont (eval σ e1) (.op · ROp.mul e2)
   -- if then else
-  | .ife (.v (.b true)) e2 e3 => [(singleton σ, ⟨ e2 ⟩ )]
-  | .ife (.v (.b false)) e2 e3 => [(singleton σ, ⟨ e3 ⟩ )]
-  | .ife (.v _) e2 e3 => panic! "expected boolean condition"
+  | .ife (.v (.b true)) e2 _ => [(singleton σ, ⟨ e2 ⟩ )]
+  | .ife (.v (.b false)) _ e3 => [(singleton σ, ⟨ e3 ⟩ )]
+  | .ife (.v _) _ _ => panic! "expected boolean condition"
   | .ife e1 e2 e3 => replaceCont (eval σ e1) (.ife · e2 e3)
   -- loop
-  | .loop lbl body => panic! "loops to be supported"
+  | .loop _ _ => panic! "loops to be supported"
   -- panic
   | .panic => [([.event σ EventMarker.panicEv σ], ⟨ .v (.tuple []) ⟩)]
-  | .tuple es => replaceCont (eval σ (splitExprList es).2.1.get!)
-        (fun x => (.tuple ((splitExprList es).1 ++ [x] ++ (splitExprList es).2.2)))
-  | _ => sorry
+  -- tuples and arrays: evaluate the leftmost element that is not yet a value
+  | .tuple es => match h : splitExprList es with
+    | (pre, some e', post) =>
+        have : e' ∈ es := splitExprList_mem h
+        replaceCont (eval σ e') (fun x => .tuple (pre ++ [x] ++ post))
+    | (_, none, _) => match es.mapM RExp.asValue with
+      | some vs => [(singleton σ, ⟨ .v (.tuple vs) ⟩)]
+      | none => panic! "unreachable: tuple element is neither a value nor evaluable"
+  | .arr es => match h : splitExprList es with
+    | (pre, some e', post) =>
+        have : e' ∈ es := splitExprList_mem h
+        replaceCont (eval σ e') (fun x => .arr (pre ++ [x] ++ post))
+    | (_, none, _) => match es.mapM RExp.asValue with
+      | some vs => [(singleton σ, ⟨ .v (.arr vs) ⟩)]
+      | none => panic! "unreachable: array element is neither a value nor evaluable"
+termination_by e
