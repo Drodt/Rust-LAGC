@@ -166,9 +166,22 @@ def isPlaceExp (e : RExp) : Bool := match e with
 | .x _ => true
 | _ => false
 
+def isPlace (e : RExp) : Bool := match e with
+| .x _ => true
+| _ => false
+
+/--
+  Expressions that may appear on the left of an assignment: places, and tuples/arrays of them.
+  `es.attach` gives each recursive call the proof `e ∈ es`, which Lean needs for termination.
+-/
 def isAssignExp (e : RExp) : Bool := e.isPlaceExp || match e with
-| .tuple es => es.all isAssignExp
-| .arr es => es.all isAssignExp
+| .tuple es => es.attach.all fun ⟨e', _⟩ => isAssignExp e'
+| .arr es => es.attach.all fun ⟨e', _⟩ => isAssignExp e'
+| _ => false
+
+def isAssignVal (e : RExp) : Bool := e.isPlace || match e with
+| .tuple es => es.attach.all fun ⟨e', _⟩ => isAssignVal e'
+| .arr es => es.attach.all fun ⟨e', _⟩ => isAssignVal e'
 | _ => false
 
 /--

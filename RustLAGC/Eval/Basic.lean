@@ -34,16 +34,16 @@ def replaceCont (T : List ContTr) (m : RExp → RExp) : List ContTr :=
   `splitExprList es = (pre, some e, post)` means `es = pre ++ e :: post`, every element of `pre`
   is a value and `e` is not. If all elements are values, the result is `(es, none, [])`.
 -/
-def splitExprList (es : List RExp) : (List RExp × (Option RExp) × List RExp) := match es with
+def splitExprList (es : List RExp) (p : RExp → Bool) : (List RExp × (Option RExp) × List RExp) := match es with
 | [] => ([], none, [])
 | e :: es' =>
-    if e.isValue
-      then (e :: (splitExprList es').1, (splitExprList es').2.1, (splitExprList es').2.2)
+    if p e
+      then (e :: (splitExprList es' p).1, (splitExprList es' p).2.1, (splitExprList es' p).2.2)
       else ([], some e, es')
 
 /-- The expression picked by `splitExprList` is an element of the list. Used for termination of `eval`. -/
-theorem splitExprList_mem {es pre post : List RExp} {e : RExp}
-    (h : splitExprList es = (pre, some e, post)) : e ∈ es := by
+theorem splitExprList_mem {es pre post : List RExp} {e : RExp} {p : RExp → Bool}
+    (h : splitExprList es p = (pre, some e, post)) : e ∈ es := by
   induction es generalizing pre with
   | nil => simp [splitExprList] at h
   | cons e' es' ih =>
@@ -51,13 +51,13 @@ theorem splitExprList_mem {es pre post : List RExp} {e : RExp}
     split at h
     · simp only [Prod.mk.injEq] at h
       obtain ⟨-, h2, h3⟩ := h
-      exact List.mem_cons_of_mem _ (ih (pre := (splitExprList es').1) (Prod.ext rfl (Prod.ext h2 h3)))
+      exact List.mem_cons_of_mem _ (ih (pre := (splitExprList es' p).1) (Prod.ext rfl (Prod.ext h2 h3)))
     · simp only [Prod.mk.injEq, Option.some.injEq] at h
       simp [h.2.1]
 
 /-- `splitExprList` really splits the list: `es = pre ++ e :: post`. -/
-theorem splitExprList_eq {es pre post : List RExp} {e : RExp}
-    (h : splitExprList es = (pre, some e, post)) : es = pre ++ e :: post := by
+theorem splitExprList_eq {es pre post : List RExp} {e : RExp} {p : RExp → Bool}
+    (h : splitExprList es p = (pre, some e, post)) : es = pre ++ e :: post := by
   induction es generalizing pre with
   | nil => simp [splitExprList] at h
   | cons e' es' ih =>
@@ -65,12 +65,188 @@ theorem splitExprList_eq {es pre post : List RExp} {e : RExp}
     split at h
     · simp only [Prod.mk.injEq] at h
       obtain ⟨rfl, h2, h3⟩ := h
-      exact congrArg (e' :: ·) (ih (pre := (splitExprList es').1) (Prod.ext rfl (Prod.ext h2 h3)))
+      exact congrArg (e' :: ·) (ih (pre := (splitExprList es' p).1) (Prod.ext rfl (Prod.ext h2 h3)))
     · simp only [Prod.mk.injEq, Option.some.injEq] at h
       obtain ⟨rfl, rfl, rfl⟩ := h
       simp
 
+/-- If not every element satisfies `p`, `splitExprList` finds one that does not. -/
+theorem splitExprList_some {es : List RExp} {p : RExp → Bool} (h : ¬ es.all p = true) :
+    ∃ pre e post, splitExprList es p = (pre, some e, post) := by
+  induction es with
+  | nil => simp at h
+  | cons e' es' ih =>
+    unfold splitExprList
+    by_cases he : p e' = true
+    · simp only [List.all_cons, he, Bool.true_and] at h
+      obtain ⟨pre, e, post, h'⟩ := ih h
+      exact ⟨e' :: pre, e, post, by simp [he, h']⟩
+    · exact ⟨[], e', es', by simp [he]⟩
+
 abbrev HoleExp := RExp → RExp
+
+def nextExp (e : RExp) (stop : RExp → Bool) : RExp × HoleExp := match e with
+| .v vl => (.v vl, id)
+| .x y => (.x y, id)
+| .not e' =>
+    if e'.isValue
+      then (.not e', id)
+      else
+        let (e'', he) := nextExp e' RExp.isValue
+        (e'', .not ∘ he)
+| .ife e1 e2 e3 =>
+    if e1.isValue
+      then (.ife e1 e2 e3, id)
+      else
+        let (e', he) := nextExp e1 RExp.isValue
+        (e', (.ife · e2 e3) ∘ he)
+| .assign ae e =>
+  if e.isValue ∧ ae.isAssignVal
+    then (.assign ae e, id)
+    else if ¬e.isValue
+      then
+        let (e', he) := nextExp e RExp.isValue
+        (e', (.assign ae ·) ∘ he)
+      else
+        let (ae', he) := nextExp ae RExp.isAssignVal
+        (ae', (.assign · e) ∘ he)
+| .loop lbl body => (.loop lbl body, id)
+| .panic => (.panic, id)
+| .op e1 o e2 =>
+  if e1.isValue ∧ e2.isValue
+    then (.op e1 o e2, id)
+    else if ¬e1.isValue
+      then
+        let (e', he) := nextExp e1 RExp.isValue
+        (e', (.op · o e2) ∘ he)
+      else
+        let (e', he) := nextExp e2 RExp.isValue
+        (e', (.op e1 o ·) ∘ he)
+| .refS e1 =>
+  if e1.isPlace
+    then (.refS e1, id)
+    else
+      let (e', he) := nextExp e1 RExp.isPlace
+      (e', .refS ∘ he)
+| .refM e1 =>
+  if e1.isPlace
+    then (.refM e1, id)
+    else
+      let (e', he) := nextExp e1 RExp.isPlace
+      (e', .refM ∘ he)
+| .tuple es =>
+  if es.all stop
+    then (.tuple es, id)
+    else match h : splitExprList es stop with
+      | (es1, some e1, es2) =>
+        have : e1 ∈ es := splitExprList_mem h
+        let (e', he) := nextExp e1 stop
+        (e', fun x => .tuple (es1 ++ [he x] ++ es2))
+      | (_, none, _) => panic! "unreachable: some element does not satisfy `stop`"
+| .arr es =>
+  if es.all stop
+    then (.arr es, id)
+    else match h : splitExprList es stop with
+      | (es1, some e1, es2) =>
+        have : e1 ∈ es := splitExprList_mem h
+        let (e', he) := nextExp e1 stop
+        (e', fun x => .arr (es1 ++ [he x] ++ es2))
+      | (_, none, _) => panic! "unreachable: some element does not satisfy `stop`"
+termination_by e
+
+theorem next_wf (e e' : RExp) (stop : RExp → Bool) (he : HoleExp) (res : nextExp e stop = (e', he)) :
+  he e' = e := by
+  induction e generalizing stop e' he with
+  | v | pv | loop | panic =>
+    simp [nextExp] at res
+    rw [←res.right]
+    simp [*]
+  | not e1 ih =>
+    unfold nextExp at res
+    split at res
+    · obtain ⟨rfl, rfl⟩ := Prod.mk.inj res; rfl
+    · rcases h : nextExp e1 RExp.isValue with ⟨e'', he'⟩
+      rw [h] at res
+      obtain ⟨rfl, rfl⟩ := Prod.mk.inj res
+      simp [ih _ _ _ h]
+  | ife e1 e2 e3 ih1 _ _ =>
+    unfold nextExp at res
+    split at res
+    · obtain ⟨rfl, rfl⟩ := Prod.mk.inj res; rfl
+    · rcases h : nextExp e1 RExp.isValue with ⟨e'', he'⟩
+      rw [h] at res
+      obtain ⟨rfl, rfl⟩ := Prod.mk.inj res
+      simp [ih1 _ _ _ h]
+  | assign e1 e2 ih1 ih2 =>
+    unfold nextExp at res
+    split at res
+    · obtain ⟨rfl, rfl⟩ := Prod.mk.inj res; rfl
+    · split at res
+      · rcases h : nextExp e2 RExp.isValue with ⟨e'', he'⟩
+        rw [h] at res
+        obtain ⟨rfl, rfl⟩ := Prod.mk.inj res
+        simp [ih2 _ _ _ h]
+      · rcases h : nextExp e1 RExp.isAssignVal with ⟨e'', he'⟩
+        rw [h] at res
+        obtain ⟨rfl, rfl⟩ := Prod.mk.inj res
+        simp [ih1 _ _ _ h]
+  | op o e1 e2 ih1 ih2 =>
+    unfold nextExp at res
+    split at res
+    · obtain ⟨rfl, rfl⟩ := Prod.mk.inj res; rfl
+    · split at res
+      · rcases h : nextExp e1 RExp.isValue with ⟨e'', he'⟩
+        rw [h] at res
+        obtain ⟨rfl, rfl⟩ := Prod.mk.inj res
+        simp [ih1 _ _ _ h]
+      · rcases h : nextExp e2 RExp.isValue with ⟨e'', he'⟩
+        rw [h] at res
+        obtain ⟨rfl, rfl⟩ := Prod.mk.inj res
+        simp [ih2 _ _ _ h]
+  | refS e1 ih =>
+    unfold nextExp at res
+    split at res
+    · obtain ⟨rfl, rfl⟩ := Prod.mk.inj res; rfl
+    · rcases h : nextExp e1 RExp.isPlace with ⟨e'', he'⟩
+      rw [h] at res
+      obtain ⟨rfl, rfl⟩ := Prod.mk.inj res
+      simp [ih _ _ _ h]
+  | refM e1 ih =>
+    unfold nextExp at res
+    split at res
+    · obtain ⟨rfl, rfl⟩ := Prod.mk.inj res; rfl
+    · rcases h : nextExp e1 RExp.isPlace with ⟨e'', he'⟩
+      rw [h] at res
+      obtain ⟨rfl, rfl⟩ := Prod.mk.inj res
+      simp [ih _ _ _ h]
+  | tuple es ih =>
+    unfold nextExp at res
+    split at res
+    · obtain ⟨rfl, rfl⟩ := Prod.mk.inj res; rfl
+    · rename_i hall
+      split at res
+      · rename_i es1 e1 es2 hs
+        rcases h : nextExp e1 stop with ⟨e'', he'⟩
+        rw [h] at res
+        obtain ⟨rfl, rfl⟩ := Prod.mk.inj res
+        simp [ih e1 (splitExprList_mem hs) _ _ _ h, splitExprList_eq hs]
+      · rename_i hs
+        obtain ⟨_, _, _, hs'⟩ := splitExprList_some hall
+        simp [hs'] at hs
+  | arr es ih =>
+    unfold nextExp at res
+    split at res
+    · obtain ⟨rfl, rfl⟩ := Prod.mk.inj res; rfl
+    · rename_i hall
+      split at res
+      · rename_i es1 e1 es2 hs
+        rcases h : nextExp e1 stop with ⟨e'', he'⟩
+        rw [h] at res
+        obtain ⟨rfl, rfl⟩ := Prod.mk.inj res
+        simp [ih e1 (splitExprList_mem hs) _ _ _ h, splitExprList_eq hs]
+      · rename_i hs
+        obtain ⟨_, _, _, hs'⟩ := splitExprList_some hall
+        simp [hs'] at hs
 
 /--
   Local evaluation function
@@ -134,14 +310,14 @@ def eval (σ : SymState) (e : RExp) : List ContTr := match e with
   -- panic
   | .panic => [([.event σ EventMarker.panicEv σ], ⟨ .v (.tuple []) ⟩)]
   -- tuples and arrays: evaluate the leftmost element that is not yet a value
-  | .tuple es => match h : splitExprList es with
+  | .tuple es => match h : splitExprList es RExp.isValue with
     | (pre, some e', post) =>
         have : e' ∈ es := splitExprList_mem h
         replaceCont (eval σ e') (fun x => .tuple (pre ++ [x] ++ post))
     | (_, none, _) => match es.mapM RExp.asValue with
       | some vs => [(singleton σ, ⟨ .v (.tuple vs) ⟩)]
       | none => panic! "unreachable: tuple element is neither a value nor evaluable"
-  | .arr es => match h : splitExprList es with
+  | .arr es => match h : splitExprList es RExp.isValue with
     | (pre, some e', post) =>
         have : e' ∈ es := splitExprList_mem h
         replaceCont (eval σ e') (fun x => .arr (pre ++ [x] ++ post))
