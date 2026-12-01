@@ -41,6 +41,7 @@ inductive RExp where
   | panic : RExp
   | tuple : List RExp → RExp
   | arr   : List RExp → RExp
+  deriving Inhabited
 end
 
 derive_deceq RExp
