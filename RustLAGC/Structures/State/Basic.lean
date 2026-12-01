@@ -74,4 +74,4 @@ instance : BEq SymState where
     ∧ (∀ x ∈ σ2.dom, (¬x ∈ xs) → r.varInv x ∈ σ1.dom ∧ ¬(r.varInv x ∈ xs) ∧ σ2.find? x = renameOptVal (σ1.find? (r.varInv x)) r)
 
 instance : Repr SymState where
-  reprPrec σ n := reprPrec σ.list.toList n
+  reprPrec σ _ := σ.toList.foldl (fun r x => r ++ repr x.1 ++ "|->" ++ repr x.2 ++ ",") .nil

@@ -41,14 +41,35 @@ inductive Val where
   | z      : Int   → Val
   | refS   : Place → BId → Val -- Shared reference
   | refM   : Place → BId → Val -- Mutable reference
-  | tuple  : List Val  → Val
+  | tuple  : List Val → Val
   | arr    : List Val → Val
  -- ignore struct, enum, fn right now
 end
 
 derive_deceq Val
 
-deriving instance Repr, Inhabited for Val
+deriving instance Inhabited for Val
+
+/--
+  Pretty-printer for values. Tuples are shown as `(v1, v2, v3)` and arrays as
+  `[v1, v2, v3]`, each element printed with this same function.
+-/
+def Val.reprPrec : Val → Nat → Format
+  | .b true, _ => "tt"
+  | .b false, _ => "ff"
+  | .z i, p => Repr.reprPrec i p
+  | .refS pl bid, _ => "RefS(" ++ repr pl ++ ", " ++ repr bid ++ ")"
+  | .refM pl bid, _ => "RefM(" ++ repr pl ++ ", " ++ repr bid ++ ")"
+  | .tuple vs, _ =>
+    Format.paren (Format.joinSep (vs.attach.map fun ⟨v, _⟩ => Val.reprPrec v 0) ("," ++ Format.line))
+  | .arr vs, _ =>
+    Format.bracket "[" (Format.joinSep (vs.attach.map fun ⟨v, _⟩ => Val.reprPrec v 0) ("," ++ Format.line)) "]"
+
+instance : Repr Val where
+  reprPrec := Val.reprPrec
+
+-- Prints `(tt, 8, RefM(Place.pV "n", BId.mk "0"))`
+#eval Val.tuple [Val.b true, Val.z 8, Val.refM (Place.pV "n") (BId.mk "0")]
 
 -- Example 2.2
 #check Val.tuple [Val.b True, Val.z 8, Val.refM (Place.pV "n") (BId.mk "0")]
@@ -58,7 +79,12 @@ inductive SVal where
 | sym :  SVal               -- Equivalent to *
 | val : Val -> SVal
 
-deriving instance Repr, DecidableEq, Inhabited for SVal
+deriving instance DecidableEq, Inhabited for SVal
+
+instance : Repr SVal where
+  reprPrec sv _ := match sv with
+  | .sym => "*"
+  | .val v => repr v
 
 def SVal.asVal (sv : SVal) := match sv with
 | .sym => none

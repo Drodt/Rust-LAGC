@@ -26,6 +26,12 @@ inductive ROp where
 -- Expand on demand
   deriving DecidableEq
 
+instance : Repr ROp where
+  reprPrec o _ := match o with
+  | .add => "+"
+  | .sub => "-"
+  | .mul => "*"
+
 mutual
 /--
   Type of Rust statements
@@ -41,7 +47,7 @@ inductive RExp where
   | panic : RExp
   | tuple : List RExp → RExp
   | arr   : List RExp → RExp
-  deriving Inhabited
+  deriving Inhabited, Repr
 end
 
 derive_deceq RExp

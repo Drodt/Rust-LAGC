@@ -21,7 +21,12 @@ open SymTrace
 open Val
 open RStmt
 
-def replaceCont (T : List (SymTrace × ContMarker)) (m : RExp → RExp) : List (SymTrace × ContMarker) :=
+abbrev ContTr := SymTrace × ContMarker
+
+instance : Repr ContTr where
+  reprPrec c _ := repr c.1 ++ " · " ++ repr c.2
+
+def replaceCont (T : List ContTr) (m : RExp → RExp) : List ContTr :=
   T.map (fun (τ, ⟨e⟩) => (τ, ⟨ m e ⟩))
 
 /--
@@ -71,7 +76,7 @@ theorem splitExprList_eq {es pre post : List RExp} {e : RExp}
 -- TODO: Sind Listen zukunftsfähig? Besonders im Kontext unendliche Traces
 -- Niklas Arbeits diesbezüglich sichten
 -- Contirnuation Marker bauen
-def eval (σ : SymState) (e : RExp) : List (SymTrace × ContMarker) := match e with
+def eval (σ : SymState) (e : RExp) : List ContTr := match e with
   -- val
   | .v _   => []
   -- pv
@@ -132,3 +137,5 @@ def eval (σ : SymState) (e : RExp) : List (SymTrace × ContMarker) := match e w
       | some vs => [(singleton σ, ⟨ .v (.arr vs) ⟩)]
       | none => panic! "unreachable: array element is neither a value nor evaluable"
 termination_by e
+
+#eval eval (SymState.empty.insert "b" (SVal.val (.b false))) (.x "b")

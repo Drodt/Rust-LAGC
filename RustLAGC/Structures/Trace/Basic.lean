@@ -26,11 +26,17 @@ inductive EvPar where
 
 deriving instance BEq for EvPar
 
+instance : Repr EvPar where
+  reprPrec p _ := match p with
+  | .var x => repr x
+  | .val v => repr v
+
 /--
   Def. 2.4. Inductive type of event markers
 -/
-inductive EventMarker where
-  | mk : String → List EvPar → EventMarker
+structure EventMarker where
+  name : String
+  params : List EvPar
 
 @[simp] def EventMarker.panicEv := EventMarker.mk "panicEv" []
 
@@ -39,6 +45,9 @@ inductive EventMarker where
   | EvPar.var x => some x
   | _ => none
 )
+
+instance : Repr EventMarker where
+  reprPrec ev _ := ev.name ++ repr ev.params
 
 deriving instance BEq for EventMarker
 
@@ -49,6 +58,11 @@ inductive TraceElem where
 
 deriving instance BEq for _root_.TraceElem
 deriving instance Inhabited for _root_.TraceElem
+
+instance : Repr _root_.TraceElem where
+  reprPrec te _ := match te with
+  | .state σ => repr σ
+  | .event σ1 ev σ2 => repr σ1 ++ " ↷ " ++ repr ev ++ repr σ2
 
 @[simp] def TraceElem.isState : _root_.TraceElem -> Bool
 | TraceElem.state _ => true
@@ -88,8 +102,11 @@ def chop (a b : SymTrace) : Option SymTrace := match a, b with
 -- Trace Concretization
 -- def concrete (x : Var) : SVal := sorry
 -- TODO: Values zu Expression abbilden per Funktion oder Typsystem
-inductive ContMarker where
-  | mk : RExp → ContMarker
+structure ContMarker where
+  expr : RExp
+
+instance : Repr ContMarker where
+  reprPrec c _ := "K(" ++ repr c.expr ++ ")"
 
 -- Property on 1:3
 -- Trace compostion ensures that all generated traces have a state on either side of each event marker
