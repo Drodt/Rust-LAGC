@@ -6,6 +6,7 @@
 
 import Std
 import Lean.Data.AssocList
+import Mathlib.Data.Set.Image
 
 import RustLAGC.Structures.Value.Basic
 import RustLAGC.Structures.State.Basic
@@ -26,8 +27,9 @@ abbrev ContTr := SymTrace × ContMarker
 instance : Repr ContTr where
   reprPrec c _ := repr c.1 ++ " · " ++ repr c.2
 
-def replaceCont (T : List ContTr) (m : RExp → RExp) : List ContTr :=
-  T.map (fun (τ, ⟨e⟩) => (τ, ⟨ m e ⟩))
+/-- Applies `m` to the continuation marker of every continuation trace in `T`. -/
+def replaceCont (T : Set ContTr) (m : RExp → RExp) : Set ContTr :=
+  (fun (τ, ⟨e⟩) => (τ, ⟨ m e ⟩)) '' T
 
 /--
   Splits a list of expressions at its first element that is not yet a value:
@@ -253,31 +255,31 @@ theorem next_id (e e' : RExp) (stop : RExp → Bool) (res : nextExp e stop = (e'
   next_wf e e' stop id res
 
 /--
-  Local evaluation function
+  Local evaluation function. Returns the set of continuation traces for one evaluation step
+  of `e` in state `σ`.
 -/
--- TODO: Sind Listen zukunftsfähig? Besonders im Kontext unendliche Traces
--- Niklas Arbeits diesbezüglich sichten
+-- TODO: Niklas Arbeiten bzgl. unendlicher Traces sichten
 -- Contirnuation Marker bauen
-def eval (σ : SymState) (e : RExp) : List ContTr := match e with
+def eval (σ : SymState) (e : RExp) : Set ContTr := match e with
   -- val
-  | .v _   => []
+  | .v _   => ∅
   -- pv
-  | .x y => [(singleton σ, ⟨ .v (σ.find! y).asVal! ⟩) ]
+  | .x y => {(singleton σ, ⟨ .v (σ.find! y).asVal! ⟩)}
   -- not
-  | .not (.v (.b true)) => [(singleton σ, ⟨ .v (.b false) ⟩ )]
-  | .not (.v (.b false)) => [(singleton σ, ⟨ .v (.b true) ⟩ )]
+  | .not (.v (.b true)) => {(singleton σ, ⟨ .v (.b false) ⟩ )}
+  | .not (.v (.b false)) => {(singleton σ, ⟨ .v (.b true) ⟩ )}
   | .not e' => replaceCont (eval σ e') .not
   -- ref s
-  | .refS (.x y) => [(singleton σ, ⟨ .v (.refS (Place.pV y) ⟨ "fresh" ⟩) ⟩)]
+  | .refS (.x y) => {(singleton σ, ⟨ .v (.refS (Place.pV y) ⟨ "fresh" ⟩) ⟩)}
   | .refS e' => replaceCont (eval σ e') .refS
   -- ref m
-  | .refM (.x y) => [(singleton σ, ⟨ .v (.refM (Place.pV y) ⟨ "fresh" ⟩) ⟩)]
+  | .refM (.x y) => {(singleton σ, ⟨ .v (.refM (Place.pV y) ⟨ "fresh" ⟩) ⟩)}
   | .refM e' => replaceCont (eval σ e') .refM
   -- addition
   | .op (.v (.z n1)) ROp.add (.v (.z n2)) =>
       if n1 + n2 ≤ 255
-        then [(singleton σ, ⟨ .v (.z (n1 + n2)) ⟩ )]
-        else [(singleton σ, ⟨ .panic ⟩ )]
+        then {(singleton σ, ⟨ .v (.z (n1 + n2)) ⟩ )}
+        else {(singleton σ, ⟨ .panic ⟩ )}
   | .op (.v (.z _)) ROp.add (.v _) => panic! "cannot add number and other value"
   | .op (.v (.z n1)) ROp.add e2 => replaceCont (eval σ e2) (.op (.v (.z n1)) ROp.add ·)
   | .op (.v _) ROp.add _ => panic! "cannot only add numbers"
@@ -285,8 +287,8 @@ def eval (σ : SymState) (e : RExp) : List ContTr := match e with
   -- subtraction
   | .op (.v (.z n1)) ROp.sub (.v (.z n2)) =>
       if n1 - n2 ≥ 0
-        then [(singleton σ, ⟨ .v (.z (n1 - n2)) ⟩ )]
-        else [(singleton σ, ⟨ .panic ⟩ )]
+        then {(singleton σ, ⟨ .v (.z (n1 - n2)) ⟩ )}
+        else {(singleton σ, ⟨ .panic ⟩ )}
   | .op (.v (.z _)) ROp.sub (.v _) => panic! "cannot subtract number and other value"
   | .op (.v (.z n1)) ROp.sub e2 => replaceCont (eval σ e2) (.op (.v (.z n1)) ROp.sub ·)
   | .op (.v _) ROp.sub _ => panic! "cannot only subtract numbers"
@@ -294,51 +296,77 @@ def eval (σ : SymState) (e : RExp) : List ContTr := match e with
   -- multiplication
   | .op (.v (.z n1)) ROp.mul (.v (.z n2)) =>
       if n1 * n2 ≤ 255
-        then [(singleton σ, ⟨ .v (.z (n1 * n2)) ⟩ )]
-        else [(singleton σ, ⟨ .panic ⟩ )]
+        then {(singleton σ, ⟨ .v (.z (n1 * n2)) ⟩ )}
+        else {(singleton σ, ⟨ .panic ⟩ )}
   | .op (.v (.z _)) ROp.mul (.v _) => panic! "cannot multiply number and other value"
   | .op (.v (.z n1)) ROp.mul e2 => replaceCont (eval σ e2) (.op (.v (.z n1)) ROp.mul ·)
   | .op (.v _) ROp.mul _ => panic! "cannot only multiply numbers"
   | .op e1 ROp.mul e2 => replaceCont (eval σ e1) (.op · ROp.mul e2)
   -- if then else
-  | .ife (.v (.b true)) e2 _ => [(singleton σ, ⟨ e2 ⟩ )]
-  | .ife (.v (.b false)) _ e3 => [(singleton σ, ⟨ e3 ⟩ )]
+  | .ife (.v (.b true)) e2 _ => {(singleton σ, ⟨ e2 ⟩ )}
+  | .ife (.v (.b false)) _ e3 => {(singleton σ, ⟨ e3 ⟩ )}
   | .ife (.v _) _ _ => panic! "expected boolean condition"
   | .ife e1 e2 e3 => replaceCont (eval σ e1) (.ife · e2 e3)
   -- assignments
-  | .assign (.x y) (.v vl) => [([TraceElem.state σ, TraceElem.state (σ.insert y (.val vl))], ⟨ .unit ⟩)]
+  | .assign (.x y) (.v vl) => {([TraceElem.state σ, TraceElem.state (σ.insert y (.val vl))], ⟨ .unit ⟩)}
   | .assign e1 (.v vl) => replaceCont (eval σ e1) (.assign · (.v vl))
   | .assign e1 e2 => replaceCont (eval σ e2) (.assign e1 ·)
   -- loop
   | .loop _ _ => panic! "loops to be supported"
   -- panic
-  | .panic => [([.event σ EventMarker.panicEv σ], ⟨ .v (.tuple []) ⟩)]
+  | .panic => {([.event σ EventMarker.panicEv σ], ⟨ .v (.tuple []) ⟩)}
   -- tuples and arrays: evaluate the leftmost element that is not yet a value
   | .tuple es => match h : splitExprList es RExp.isValue with
     | (pre, some e', post) =>
         have : e' ∈ es := splitExprList_mem h
         replaceCont (eval σ e') (fun x => .tuple (pre ++ [x] ++ post))
     | (_, none, _) => match es.mapM RExp.asValue with
-      | some vs => [(singleton σ, ⟨ .v (.tuple vs) ⟩)]
+      | some vs => {(singleton σ, ⟨ .v (.tuple vs) ⟩)}
       | none => panic! "unreachable: tuple element is neither a value nor evaluable"
   | .arr es => match h : splitExprList es RExp.isValue with
     | (pre, some e', post) =>
         have : e' ∈ es := splitExprList_mem h
         replaceCont (eval σ e') (fun x => .arr (pre ++ [x] ++ post))
     | (_, none, _) => match es.mapM RExp.asValue with
-      | some vs => [(singleton σ, ⟨ .v (.arr vs) ⟩)]
+      | some vs => {(singleton σ, ⟨ .v (.arr vs) ⟩)}
       | none => panic! "unreachable: array element is neither a value nor evaluable"
 termination_by e
 
+/-! `eval` now returns a `Set`, which cannot be `#eval`ed. The examples from the paper are
+  stated as equations instead, so they are checked when the file is built. -/
+
+section Examples
+
+/-- `replaceCont` maps a singleton set of continuation traces to a singleton. -/
+@[simp] theorem replaceCont_singleton (c : ContTr) (m : RExp → RExp) :
+    replaceCont {c} m = {(c.1, ⟨ m c.2.expr ⟩)} := by
+  simp [replaceCont]
+
+private abbrev σb : SymState := SymState.empty.insert "b" (SVal.val (.b false))
+
 -- Example 3.2
-#eval eval (SymState.empty.insert "b" (SVal.val (.b false))) (.x "b")
-#eval eval (SymState.empty.insert "b" (SVal.val (.b false))) (.not (.v (.b false)))
-#eval eval (SymState.empty.insert "b" (SVal.val (.b false))) (.not (.x "b"))
+example : eval σb (.x "b") = {(singleton σb, ⟨ .v (.b false) ⟩)} := by
+  simp [eval]; rfl
+example : eval σb (.not (.v (.b false))) = {(singleton σb, ⟨ .v (.b true) ⟩)} := by
+  simp [eval]
+example : eval σb (.not (.x "b")) = {(singleton σb, ⟨ .not (.v (.b false)) ⟩)} := by
+  simp [eval]; rfl
 
 -- Example 3.3
-#eval eval (SymState.empty.insert "arr" (SVal.val (.arr [.z 8, .z 8, .z 8]))) (.refM (.x "arr"))
+example : eval (SymState.empty.insert "arr" (SVal.val (.arr [.z 8, .z 8, .z 8]))) (.refM (.x "arr"))
+    = {(singleton (SymState.empty.insert "arr" (SVal.val (.arr [.z 8, .z 8, .z 8]))),
+        ⟨ .v (.refM (Place.pV "arr") ⟨ "fresh" ⟩) ⟩)} := by
+  simp [eval]
 
 -- Example 3.4
-#eval eval (SymState.empty.insert "b" (SVal.val (.b false))) (.assign (.x "c") (.not (.x "b")))
-#eval eval (SymState.empty.insert "b" (SVal.val (.b false))) (.assign (.x "c") (.not (.v (.b false))))
-#eval eval (SymState.empty.insert "b" (SVal.val (.b false))) (.assign (.x "c") (.v (.b true)))
+example : eval σb (.assign (.x "c") (.not (.x "b")))
+    = {(singleton σb, ⟨ .assign (.x "c") (.not (.v (.b false))) ⟩)} := by
+  simp [eval]; rfl
+example : eval σb (.assign (.x "c") (.not (.v (.b false))))
+    = {(singleton σb, ⟨ .assign (.x "c") (.v (.b true)) ⟩)} := by
+  simp [eval]
+example : eval σb (.assign (.x "c") (.v (.b true)))
+    = {([TraceElem.state σb, TraceElem.state (σb.insert "c" (.val (.b true)))], ⟨ RExp.unit ⟩)} := by
+  simp [eval]
+
+end Examples
