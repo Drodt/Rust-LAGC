@@ -49,7 +49,15 @@ namespace SymState
 @[simp] def dom (σ : SymState) : List LVar :=
   σ.list.toList.map fun x => x.fst
 
+@[simp] def range (σ : SymState) : List SVal :=
+  σ.list.toList.map fun x => x.snd
+
 @[simp] def isConcrete (σ : SymState) : Bool := σ.symb.isEmpty
+
+@[simp] def containsVar (σ : SymState) (x : LVar) := ¬(σ.dom.contains x)
+
+@[simp] def containsBId (σ : SymState) (b : BId) :=
+  σ.range.any (fun x => x.containsBId b)
 
 end SymState
 

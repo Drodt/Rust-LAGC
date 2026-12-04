@@ -50,6 +50,13 @@ derive_deceq Val
 
 deriving instance Inhabited for Val
 
+def Val.containsBId (v : Val) (b : BId) : Bool := match v with
+| refS _ b' => b == b'
+| refM _ b' => b == b'
+| tuple vs => vs.attach.any fun ⟨v, _⟩ => v.containsBId b
+| arr vs => vs.attach.any fun ⟨v, _⟩ => v.containsBId b
+| _ => false
+
 /--
   Pretty-printer for values. Tuples are shown as `(v1, v2, v3)` and arrays as
   `[v1, v2, v3]`, each element printed with this same function.
@@ -80,6 +87,11 @@ inductive SVal where
 | val : Val -> SVal
 
 deriving instance DecidableEq, Inhabited for SVal
+
+def SVal.containsBId (sv : SVal) (b : BId) : Bool :=
+  match sv with
+  | .val v => v.containsBId b
+  | _ => false
 
 instance : Repr SVal where
   reprPrec sv _ := match sv with
