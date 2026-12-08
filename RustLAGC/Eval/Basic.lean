@@ -237,8 +237,69 @@ def eval (σ : SymState) (e : RExp) : Set ContTr := match e with
       | none => panic! "unreachable: array element is neither a value nor evaluable"
 termination_by e
 
-/-! `eval` now returns a `Set`, which cannot be `#eval`ed. The examples from the paper are
-  stated as equations instead, so they are checked when the file is built. -/
+/--
+  `nextExp` never returns a larger expression, and it either stops at `e` itself
+  or descends into a strictly smaller subexpression. Used for termination of `evalN`.
+-/
+theorem nextExp_sizeOf (e : RExp) (stop : RExp → Bool) :
+    sizeOf (nextExp e stop).1 ≤ sizeOf e ∧
+      ((nextExp e stop).1 = e ∨ sizeOf (nextExp e stop).1 < sizeOf e) := by
+  fun_induction nextExp e stop <;> simp_all
+  all_goals first
+    | omega
+    | (have := List.sizeOf_lt_of_mem ‹_ ∈ _›; omega)
+    | (exfalso
+       obtain ⟨_, _, _, h'⟩ := splitExprList_some (by simpa using ‹∃ x, x ∈ _ ∧ _›)
+       simp_all)
+
+def evalN (σ : SymState) (e : RExp) : Set ContTr :=
+  match h : nextExp e RExp.isValue with
+  | (e', he) =>
+    if hid : e' = e
+      then match e with
+      | .v _ => ∅
+      | .x y => {(singleton σ, ⟨ .v (σ.find! y).asVal! ⟩)}
+      | .not (.v (.b true)) => {(singleton σ, ⟨ .v (.b false) ⟩ )}
+      | .not (.v (.b false)) => {(singleton σ, ⟨ .v (.b true) ⟩ )}
+      | .block [] (.v vl) => {(singleton σ, ⟨.v vl⟩)}
+      | .block (.decl x (.v vl) :: s) e2 =>
+        {([TraceElem.state σ, TraceElem.state (σ.insert x' (.val vl))], ⟨(RExp.block s e2).rename x x'⟩) | (x' : RVar) (_ : ¬(x' ∈ σ.dom))}
+      | .block (.expr (.v _) :: s) e2 => {(singleton σ, ⟨.block s e2⟩)}
+      | .refS (.x y) => {(singleton σ, ⟨ .v (.refS (Place.pV y) b) ⟩) | (b : BId) (_ : σ.containsBId b = false)}
+      | .refM (.x y) => {(singleton σ, ⟨ .v (.refM (Place.pV y) b) ⟩) | (b : BId) (_ : σ.containsBId b = false)}
+      | .op (.v (.z n1)) ROp.add (.v (.z n2)) =>
+        if n1 + n2 ≤ 255
+          then {(singleton σ, ⟨ .v (.z (n1 + n2)) ⟩ )}
+          else {(singleton σ, ⟨ .panic ⟩ )}
+      | .op (.v (.z _)) ROp.add (.v _) => panic! "cannot add number and other value"
+      | .op (.v _) ROp.add _ => panic! "cannot only add numbers"
+      | .op (.v (.z n1)) ROp.sub (.v (.z n2)) =>
+        if n1 - n2 ≥ 0
+          then {(singleton σ, ⟨ .v (.z (n1 - n2)) ⟩ )}
+          else {(singleton σ, ⟨ .panic ⟩ )}
+      | .op (.v (.z _)) ROp.sub (.v _) => panic! "cannot subtract number and other value"
+      | .op (.v _) ROp.sub _ => panic! "cannot only subtract numbers"
+      | .op (.v (.z n1)) ROp.mul (.v (.z n2)) =>
+        if n1 * n2 ≤ 255
+          then {(singleton σ, ⟨ .v (.z (n1 * n2)) ⟩ )}
+          else {(singleton σ, ⟨ .panic ⟩ )}
+      | .op (.v (.z _)) ROp.mul (.v _) => panic! "cannot multiply number and other value"
+      | .op (.v _) ROp.mul _ => panic! "cannot only multiply numbers"
+      -- if then else
+      | .ife (.v (.b true)) e2 _ => {(singleton σ, ⟨ e2 ⟩ )}
+      | .ife (.v (.b false)) _ e3 => {(singleton σ, ⟨ e3 ⟩ )}
+      | .ife (.v _) _ _ => panic! "expected boolean condition"
+      | .assign (.x y) (.v vl) => {([TraceElem.state σ, TraceElem.state (σ.insert y (.val vl))], ⟨ .unit ⟩)}
+      | .loop _ _ => panic! "loops to be supported"
+      | .panic => {([.event σ EventMarker.panicEv σ], ⟨ .v (.tuple []) ⟩)}
+      | _ => panic! "unreachable"
+      else
+        have : sizeOf e' < sizeOf e := by
+          have := (nextExp_sizeOf e RExp.isValue).2
+          rw [h] at this
+          exact this.resolve_left hid
+        replaceCont (evalN σ e') he
+termination_by sizeOf e
 
 section Examples
 
@@ -256,6 +317,13 @@ example : eval σb (.not (.v (.b false))) = {(singleton σb, ⟨ .v (.b true) �
   simp [eval]
 example : eval σb (.not (.x "b")) = {(singleton σb, ⟨ .not (.v (.b false)) ⟩)} := by
   simp [eval]; rfl
+example : evalN σb (.x "b") = {(singleton σb, ⟨ .v (.b false) ⟩)} := by
+  rw [evalN]; simp [nextExp]; rfl
+example : evalN σb (.not (.v (.b false))) = {(singleton σb, ⟨ .v (.b true) ⟩)} := by
+  rw [evalN]; simp [nextExp, RExp.isValue, RExp.asValue]
+example : evalN σb (.not (.x "b")) = {(singleton σb, ⟨ .not (.v (.b false)) ⟩)} := by
+  rw [evalN]; simp [nextExp, RExp.isValue, RExp.asValue]
+  rw [evalN]; simp only [nextExp, dite_true]; simp; rfl
 
 -- Example 3.3
 example : eval (SymState.empty.insert "arr" (SVal.val (.arr [.z 8, .z 8, .z 8]))) (.refM (.x "arr"))
