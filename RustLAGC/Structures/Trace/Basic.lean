@@ -225,6 +225,51 @@ namespace SymTrace
 @[simp] def isConcrete (τ : SymTrace) : Bool :=
   τ.wellFormed ∧ τ.symb.isEmpty
 
+theorem symb_eq_flatMap (τ : SymTrace) :
+    τ.symb = τ.states.flatMap SymState.symb := by
+  simp only [symb]
+  generalize τ.states = l
+  suffices ∀ init, l.foldl (fun s σ => s ++ σ.symb) init = init ++ l.flatMap SymState.symb by
+    simpa using this []
+  induction l with
+  | nil => simp
+  | cons σ l ih => intro init; rw [List.foldl_cons, ih]; simp
+
+/-- The tail of a concrete trace is concrete. -/
+theorem isConcrete_cons (te : _root_.TraceElem) (τ : SymTrace)
+    (h : isConcrete (te :: τ)) : τ.isConcrete := by
+  have hs : ∀ τ : SymTrace, τ.symb = [] ↔ ∀ σ ∈ τ.states, σ.symb = [] := by
+    intro τ; simp [symb_eq_flatMap, -symb, -states]
+  simp only [isConcrete, wellFormed, Bool.decide_and, Bool.and_eq_true,
+    decide_eq_true_eq, List.isEmpty_iff] at h ⊢
+  obtain ⟨⟨_, hev, hsur⟩, hsym⟩ := h
+  have hsymτ : τ.symb = [] := by
+    rw [hs] at hsym ⊢
+    intro σ hσ
+    apply hsym
+    cases te <;> simp [hσ]
+  refine ⟨⟨?_, ?_, ?_⟩, hsymτ⟩
+  · simp [hsymτ, -symb]
+  · rw [hsym] at hev
+    rw [hsymτ]
+    simp only [List.all_eq_true] at hev ⊢
+    intro ev hev'
+    apply hev ev
+    obtain ⟨a, ha, h⟩ := List.mem_filterMap.mp hev'
+    exact List.mem_filterMap.mpr ⟨a, List.mem_cons_of_mem _ ha, h⟩
+  · cases te <;> simp_all [-symb]
+
+-- Def 3.22
+@[simp] def eqModR (τ1 τ2 : SymTrace) (concr1 : τ1.isConcrete) (concr2 : τ2.isConcrete) (xs : List LVar) : Prop :=
+match τ1, τ2, concr1, concr2 with
+| [], [], _, _ => True
+| TraceElem.state σ1 :: τ1', TraceElem.state σ2 :: τ2', c1, c2 =>
+  σ1.eqModR σ2 xs ∧ eqModR τ1' τ2' (isConcrete_cons _ _ c1) (isConcrete_cons _ _ c2) xs
+| TraceElem.event σ11 ev1 σ12 :: τ1', TraceElem.event σ21 ev2 σ22 :: τ2', c1, c2 =>
+  ev1 == ev2 ∧ σ11.eqModR σ21 xs ∧ σ12.eqModR σ22 xs ∧
+    eqModR τ1' τ2' (isConcrete_cons _ _ c1) (isConcrete_cons _ _ c2) xs
+| _, _, _, _ => False
+
 end SymTrace
 
 @[simp] def ConcrMap.isForTr (ρ : ConcrMap) (τ : SymTrace) : Bool :=
