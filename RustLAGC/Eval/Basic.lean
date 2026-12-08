@@ -96,6 +96,24 @@ def nextExp (e : RExp) (stop : RExp → Bool) : RExp × HoleExp := match e with
       else
         let (e'', he) := nextExp e' RExp.isValue
         (e'', .not ∘ he)
+| .block [] e' =>
+  if e'.isValue
+    then (.block [] e', id)
+    else
+      let (e'', he) := nextExp e' RExp.isValue
+      (e'', (.block [] ·) ∘ he)
+| .block ((.decl x e) :: s) e' =>
+  if e.isValue
+    then (.block ((.decl x e) :: s) e', id)
+    else
+      let (e'', he) := nextExp e RExp.isValue
+      (e'', fun y => .block ((.decl x (he y)) :: s) e')
+| .block ((.expr e1) :: s) e2 =>
+  if e1.isValue
+    then (.block ((.expr e1) :: s) e2, id)
+    else
+      let (e'', he) := nextExp e1 RExp.isValue
+      (e'', fun x => .block ((.expr (he x)) :: s) e2)
 | .ife e1 e2 e3 =>
     if e1.isValue
       then (.ife e1 e2 e3, id)
@@ -160,8 +178,6 @@ termination_by e
   Local evaluation function. Returns the set of continuation traces for one evaluation step
   of `e` in state `σ`.
 -/
--- TODO: Niklas Arbeiten bzgl. unendlicher Traces sichten
--- Contirnuation Marker bauen
 def eval (σ : SymState) (e : RExp) : Set ContTr := match e with
   -- val
   | .v _   => ∅
@@ -171,11 +187,20 @@ def eval (σ : SymState) (e : RExp) : Set ContTr := match e with
   | .not (.v (.b true)) => {(singleton σ, ⟨ .v (.b false) ⟩ )}
   | .not (.v (.b false)) => {(singleton σ, ⟨ .v (.b true) ⟩ )}
   | .not e' => replaceCont (eval σ e') .not
+  -- block
+  | .block [] (.v vl) => {(singleton σ, ⟨.v vl⟩)}
+  | .block [] e2 => replaceCont (eval σ e2) (.block [] ·)
+  | .block (.decl x (.v vl) :: s) e2 =>
+    {([TraceElem.state σ, TraceElem.state (σ.insert x' (.val vl))], ⟨(RExp.block s e2).rename x x'⟩) | (x' : RVar) (_ : ¬(x' ∈ σ.dom))}
+  | .block (.decl x e :: s) e2 =>
+    replaceCont (eval σ e) (fun y => .block (.decl x y :: s) e2)
+  | .block (.expr (.v _) :: s) e2 => {(singleton σ, ⟨.block s e2⟩)}
+  | .block (.expr e1 :: s) e2 => replaceCont (eval σ e1) (fun x => .block (.expr x :: s) e2)
   -- ref s
   | .refS (.x y) => {(singleton σ, ⟨ .v (.refS (Place.pV y) b) ⟩) | (b : BId) (_ : σ.containsBId b = false)}
   | .refS e' => replaceCont (eval σ e') .refS
   -- ref m
-  | .refM (.x y) => {(singleton σ, ⟨ .v (.refM (Place.pV y) ⟨ "fresh" ⟩) ⟩)}
+  | .refM (.x y) => {(singleton σ, ⟨ .v (.refM (Place.pV y) b) ⟩) | (b : BId) (_ : σ.containsBId b = false)}
   | .refM e' => replaceCont (eval σ e') .refM
   -- addition
   | .op (.v (.z n1)) ROp.add (.v (.z n2)) =>
@@ -257,8 +282,8 @@ example : eval σb (.not (.x "b")) = {(singleton σb, ⟨ .not (.v (.b false)) �
 -- Example 3.3
 example : eval (SymState.empty.insert "arr" (SVal.val (.arr [.z 8, .z 8, .z 8]))) (.refM (.x "arr"))
     = {(singleton (SymState.empty.insert "arr" (SVal.val (.arr [.z 8, .z 8, .z 8]))),
-        ⟨ .v (.refM (Place.pV "arr") ⟨ "fresh" ⟩) ⟩)} := by
-  simp [eval]
+        ⟨ .v (.refM (Place.pV "arr") b) ⟩) | (b : BId)} := by
+  simp [eval, SVal.containsBId, Val.containsBId]
 
 -- Example 3.4
 example : eval σb (.assign (.x "c") (.not (.x "b")))

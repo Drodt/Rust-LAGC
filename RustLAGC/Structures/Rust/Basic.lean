@@ -33,6 +33,10 @@ instance : Repr ROp where
   | .mul => "*"
 
 mutual
+inductive RStmt where
+| expr : RExp → RStmt
+| decl : RVar → RExp → RStmt
+
 /--
   Type of Rust statements
 -/
@@ -41,7 +45,7 @@ inductive RExp where
   | x     : RVar   → RExp
   | not   : RExp → RExp
   | op    : RExp → ROp → RExp → RExp
-  -- | Block
+  | block : List RStmt → RExp → RExp
   | ife   : RExp → RExp → RExp → RExp
   | loop  : Label → RExp → RExp
   | panic : RExp
@@ -64,6 +68,13 @@ def ROp.prec : ROp → Nat
   | .mul => 70
 
 open Std in
+
+mutual
+
+def RStmt.reprPrec : RStmt → Nat → Format
+| .expr e, p => RExp.reprPrec e p
+| .decl x e, p => "let " ++ x ++ " = " ++ (RExp.reprPrec e p)
+
 /--
   Pretty-printer for expressions in Rust-like syntax, e.g.
   `if !b { (x + 1, [tt, ff]) } else { panic!() }`.
@@ -77,6 +88,7 @@ def RExp.reprPrec : RExp → Nat → Format
   | .not e, _ => "!" ++ RExp.reprPrec e max_prec
   | .refS e, _ => "&" ++ RExp.reprPrec e max_prec
   | .refM e, _ => "&mut " ++ RExp.reprPrec e max_prec
+  | .block s e, _ => "{" ++ (Format.joinSep (s.map (RStmt.reprPrec · 0)) (";" ++ Format.line)) ++ RExp.reprPrec e max_prec ++ "}"
   | .op e1 o e2, p =>
     -- binary operators are left-associative
     let f := RExp.reprPrec e1 o.prec ++ " " ++ repr o ++ " " ++ RExp.reprPrec e2 (o.prec + 1)
@@ -99,6 +111,8 @@ def RExp.reprPrec : RExp → Nat → Format
   | .arr es, _ =>
     Format.bracket "[" (Format.joinSep (es.attach.map fun ⟨e, _⟩ => RExp.reprPrec e 0) ("," ++ Format.line)) "]"
 
+end
+
 instance : Repr RExp where
   reprPrec := RExp.reprPrec
 
@@ -119,6 +133,7 @@ def RExp.induction {motive : RExp -> Sort v}
   (v : ∀ val : Val, motive (RExp.v val))
   (pv : ∀ y : RVar, motive (RExp.x y))
   (not : ∀ e : RExp, motive e → motive (RExp.not e))
+  (block : ∀ s : List RStmt, ∀ e : RExp, motive e → motive (RExp.block s e))
   (op : ∀ op' : ROp, ∀ e1 e2 : RExp, motive e1 → motive e2 → motive (RExp.op e1 op' e2))
   (ife : ∀ e1 e2 e3 : RExp, motive e1 → motive e2 → motive e3 → motive (RExp.ife e1 e2 e3))
   (loop : ∀ lbl : Label, ∀ e : RExp, motive e → motive (RExp.loop lbl e))
@@ -131,28 +146,29 @@ def RExp.induction {motive : RExp -> Sort v}
   (e : RExp) : motive e := match e with
   | .v val => v val
   | .x y => pv y
-  | .not e' => not e' (@induction motive v pv not op ife loop panic tuple arr refS refM assign e')
-  | .refS e' => refS e' (@induction motive v pv not op ife loop panic tuple arr refS refM assign e')
-  | .refM e' => refM e' (@induction motive v pv not op ife loop panic tuple arr refS refM assign e')
+  | .not e' => not e' (@induction motive v pv not block op ife loop panic tuple arr refS refM assign e')
+  | .block s e' => block s e' (@induction motive v pv not block op ife loop panic tuple arr refS refM assign e')
+  | .refS e' => refS e' (@induction motive v pv not block op ife loop panic tuple arr refS refM assign e')
+  | .refM e' => refM e' (@induction motive v pv not block op ife loop panic tuple arr refS refM assign e')
   | .op e1 o e2 =>
       op o e1 e2
-        (@induction motive v pv not op ife loop panic tuple arr refS refM assign e1)
-        (@induction motive v pv not op ife loop panic tuple arr refS refM assign e2)
+        (@induction motive v pv not block op ife loop panic tuple arr refS refM assign e1)
+        (@induction motive v pv not block op ife loop panic tuple arr refS refM assign e2)
   | .ife e1 e2 e3 =>
       ife e1 e2 e3
-        (@induction motive v pv not op ife loop panic tuple arr refS refM assign e1)
-        (@induction motive v pv not op ife loop panic tuple arr refS refM assign e2)
-        (@induction motive v pv not op ife loop panic tuple arr refS refM assign e3)
+        (@induction motive v pv not block op ife loop panic tuple arr refS refM assign e1)
+        (@induction motive v pv not block op ife loop panic tuple arr refS refM assign e2)
+        (@induction motive v pv not block op ife loop panic tuple arr refS refM assign e3)
   | .loop lbl e' =>
     loop lbl e'
-      (@induction motive v pv not op ife loop panic tuple arr refS refM assign e')
+      (@induction motive v pv not block op ife loop panic tuple arr refS refM assign e')
   | .panic => panic
-  | .tuple vs => tuple vs fun x _ => @induction motive v pv not op ife loop panic tuple arr refS refM assign x
-  | .arr vs => arr vs fun x _ => @induction motive v pv not op ife loop panic tuple arr refS refM assign x
+  | .tuple vs => tuple vs fun x _ => @induction motive v pv not block op ife loop panic tuple arr refS refM assign x
+  | .arr vs => arr vs fun x _ => @induction motive v pv not block op ife loop panic tuple arr refS refM assign x
   | .assign e1 e2 =>
       assign e1 e2
-        (@induction motive v pv not op ife loop panic tuple arr refS refM assign e1)
-        (@induction motive v pv not op ife loop panic tuple arr refS refM assign e2)
+        (@induction motive v pv not block op ife loop panic tuple arr refS refM assign e1)
+        (@induction motive v pv not block op ife loop panic tuple arr refS refM assign e2)
 
 namespace RExp
 
@@ -184,21 +200,28 @@ def isAssignVal (e : RExp) : Bool := e.isPlace || match e with
 | .arr es => es.attach.all fun ⟨e', _⟩ => isAssignVal e'
 | _ => false
 
+end RExp
+
+mutual
+def RStmt.normalize : RStmt → RStmt
+| .expr e => .expr e.normalize
+| .decl x e => .decl x e.normalize
+
 /--
   Normalizes tuple and array expressions: the elements are normalized first, and if all of them
   are then values, the expression becomes `RExp.v` of the corresponding tuple/array value.
   `es.attach` gives each recursive call the proof `e ∈ es`, which is what Lean needs to show
   `sizeOf e < sizeOf (.tuple es)`.
 -/
-def normalize (e : RExp) : RExp := match e with
+def RExp.normalize (e : RExp) : RExp := match e with
 | .tuple es =>
   let es' := es.attach.map (fun ⟨e, _⟩ => e.normalize)
-  match es'.mapM asValue with
+  match es'.mapM RExp.asValue with
   | some vs => .v (.tuple vs)
   | none => .tuple es'
 | .arr es =>
   let es' := es.attach.map (fun ⟨e, _⟩ => e.normalize)
-  match es'.mapM asValue with
+  match es'.mapM RExp.asValue with
   | some vs => .v (.arr vs)
   | none => .arr es'
 | .not e' => .not e'.normalize
@@ -209,18 +232,36 @@ def normalize (e : RExp) : RExp := match e with
 | .refM e' => .refM e'.normalize
 | .assign e1 e2 => .assign e1.normalize e2.normalize
 | .panic => .panic
+| .block s e => .block (s.map RStmt.normalize) e.normalize
 | e => e
+end
 
-@[simp] def isNormalized (e : RExp) : Bool := e.normalize = e
+@[simp] def RExp.isNormalized (e : RExp) : Bool := e.normalize = e
 
-end RExp
+mutual
+def RStmt.rename : RStmt → RVar → RVar → RStmt
+| .decl x e, y, z => if x == y then .decl z e else .decl x e
+| .expr e, y, z => .expr (e.rename y z)
 
-/--
-  Type of Rust statements
--/
-inductive RStmt where
-  | mk  : RExp → RStmt
-  | lt  : RVar → Val → RStmt
+def RExp.rename : RExp → RVar → RVar → RExp
+| .v vl,_,_ => .v vl
+| .x pv, x, y => if pv == x then .x y else .x pv
+| .not e1, x, y => .not (RExp.rename e1 x y)
+| .op e1 o e2, x, y => .op (e1.rename x y) o (e2.rename x y)
+| .ife e1 e2 e3, x, y => .ife (e1.rename x y) (e2.rename x y) (e3.rename x y)
+| .loop lbl body, x, y => .loop lbl (body.rename x y)
+| .refS e1, x, y => .refS (e1.rename x y)
+| .refM e1, x, y => .refS (e1.rename x y)
+| .assign e1 e2, x, y => .assign (e1.rename x y) (e2.rename x y)
+| .panic,_,_ => .panic
+| .tuple es, x, y =>
+  let es' := es.attach.map (fun ⟨e, _⟩ => e.rename x y)
+  .tuple es'
+| .arr es, x, y =>
+  let es' := es.attach.map (fun ⟨e, _⟩ => e.rename x y)
+  .arr es'
+| .block s e2, x, y => .block (s.map (RStmt.rename · x y)) (e2.rename x y)
+end
 
 /--
   Function definition in Rust
