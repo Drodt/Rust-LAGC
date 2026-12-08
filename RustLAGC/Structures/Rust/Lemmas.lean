@@ -36,10 +36,11 @@ private theorem attach_map_normalize_of_fixed (es : List RExp)
 
 @[simp] theorem normalize_isNormalized (e : RExp) : e.normalize.isNormalized := by
   simp only [isNormalized, decide_eq_true_eq]
-  induction e with
-  | tuple es ih | arr es ih =>
+  -- functional induction also gives an induction hypothesis for the statements of a block
+  induction e using normalize.induct (motive1 := fun s => s.normalize.normalize = s.normalize) with
+  | case3 es _ _ _ ih | case4 es _ _ ih | case5 es _ _ _ ih | case6 es _ _ ih =>
     rw [normalize]
     split <;> simp only [normalize, attach_map_normalize_of_fixed es ih, *]
-  | _ => simp [normalize, *]
+  | _ => simp_all [normalize, RStmt.normalize, List.map_congr_left]
 
 end RExp

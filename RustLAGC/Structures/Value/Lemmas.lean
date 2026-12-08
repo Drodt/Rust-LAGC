@@ -59,10 +59,7 @@ theorem renameOptVal_id (o : Option SVal) :
 
 theorem renameOptVal_compose (o : Option SVal) (r1 r2 : Renaming) :
     renameOptVal (renameOptVal o r1) r2 = renameOptVal o (r1.compose r2) := by
-  rcases o with _ | _ | v
-  · rfl
-  · rfl
-  · simp only [renameOptVal, SVal.rename, Val.rename_compose]
+  rcases o with _ | _ | v <;> simp [Val.rename_compose]
 
 theorem Renaming.compose_bij (r1 r2 : Renaming) (h1 : r1.bijective) (h2 : r2.bijective) :
     (r1.compose r2).bijective := by
@@ -71,8 +68,6 @@ theorem Renaming.compose_bij (r1 r2 : Renaming) (h1 : r1.bijective) (h2 : r2.bij
   refine ⟨fun a b h => vi1 _ _ (vi2 _ _ h), fun y => ?_, fun a b h => bi1 _ _ (bi2 _ _ h),
     fun y => ?_, fun x => by simp [vv1, vv2], fun x => by simp [bb1, bb2]⟩
   · obtain ⟨a1, rfl⟩ := vs2 y
-    obtain ⟨a2, rfl⟩ := vs1 a1
-    exact ⟨a2, rfl⟩
+    exact (vs1 a1).imp fun _ h => by simp [h]
   · obtain ⟨a1, rfl⟩ := bs2 y
-    obtain ⟨a2, rfl⟩ := bs1 a1
-    exact ⟨a2, rfl⟩
+    exact (bs1 a1).imp fun _ h => by simp [h]

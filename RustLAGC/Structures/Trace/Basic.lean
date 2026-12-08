@@ -158,19 +158,10 @@ theorem applyOnState_noDups (ρ : ConcrMap) (σ : SymState) :
   have hρ := (AssocList.noDups_iff_nodup _).mp ρ.noDups
   have hσ := (AssocList.noDups_iff_nodup _).mp σ.noDups
   rw [AssocList.noDups_iff_nodup, List.toList_toAssocList, List.map_append, List.nodup_append]
-  refine ⟨?_, ?_, ?_⟩
-  · simpa [List.map_map, Function.comp_def] using hρ
-  · exact (List.filter_sublist.map _).nodup hσ
-  · intro a ha b hb hab
-    subst hab
-    simp only [toState, SymState.toList, AssocList.toList_mapVal, List.map_map, List.mem_map,
-      Function.comp_apply, List.mem_filter] at ha hb
-    obtain ⟨⟨k, v⟩, hk, rfl⟩ := ha
-    obtain ⟨⟨k', v'⟩, ⟨_, hnc⟩, hk'⟩ := hb
-    simp only at hk' hnc
-    subst hk'
-    simp [AssocList.contains_eq] at hnc
-    exact hnc _ v hk rfl
+  refine ⟨by simpa [List.map_map, Function.comp_def] using hρ,
+    (List.filter_sublist.map _).nodup hσ, ?_⟩
+  simp [AssocList.contains_eq]
+  grind
 
 -- Def. 2.6.
 @[simp] def applyOnState (ρ : ConcrMap) (σ : SymState) : SymState :=

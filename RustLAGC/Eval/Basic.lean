@@ -43,47 +43,25 @@ def splitExprList (es : List RExp) (p : RExp → Bool) : (List RExp × (Option R
       then (e :: (splitExprList es' p).1, (splitExprList es' p).2.1, (splitExprList es' p).2.2)
       else ([], some e, es')
 
-/-- The expression picked by `splitExprList` is an element of the list. Used for termination of `eval`. -/
-theorem splitExprList_mem {es pre post : List RExp} {e : RExp} {p : RExp → Bool}
-    (h : splitExprList es p = (pre, some e, post)) : e ∈ es := by
-  induction es generalizing pre with
-  | nil => simp [splitExprList] at h
-  | cons e' es' ih =>
-    unfold splitExprList at h
-    split at h
-    · simp only [Prod.mk.injEq] at h
-      obtain ⟨-, h2, h3⟩ := h
-      exact List.mem_cons_of_mem _ (ih (pre := (splitExprList es' p).1) (Prod.ext rfl (Prod.ext h2 h3)))
-    · simp only [Prod.mk.injEq, Option.some.injEq] at h
-      simp [h.2.1]
-
 /-- `splitExprList` really splits the list: `es = pre ++ e :: post`. -/
 theorem splitExprList_eq {es pre post : List RExp} {e : RExp} {p : RExp → Bool}
     (h : splitExprList es p = (pre, some e, post)) : es = pre ++ e :: post := by
-  induction es generalizing pre with
-  | nil => simp [splitExprList] at h
-  | cons e' es' ih =>
-    unfold splitExprList at h
-    split at h
-    · simp only [Prod.mk.injEq] at h
-      obtain ⟨rfl, h2, h3⟩ := h
-      exact congrArg (e' :: ·) (ih (pre := (splitExprList es' p).1) (Prod.ext rfl (Prod.ext h2 h3)))
-    · simp only [Prod.mk.injEq, Option.some.injEq] at h
-      obtain ⟨rfl, rfl, rfl⟩ := h
-      simp
+  fun_induction splitExprList es p generalizing pre <;> grind [splitExprList]
+
+/-- The expression picked by `splitExprList` is an element of the list. Used for termination of `eval`. -/
+theorem splitExprList_mem {es pre post : List RExp} {e : RExp} {p : RExp → Bool}
+    (h : splitExprList es p = (pre, some e, post)) : e ∈ es := by
+  simp [splitExprList_eq h]
 
 /-- If not every element satisfies `p`, `splitExprList` finds one that does not. -/
 theorem splitExprList_some {es : List RExp} {p : RExp → Bool} (h : ¬ es.all p = true) :
     ∃ pre e post, splitExprList es p = (pre, some e, post) := by
-  induction es with
-  | nil => simp at h
-  | cons e' es' ih =>
-    unfold splitExprList
-    by_cases he : p e' = true
-    · simp only [List.all_cons, he, Bool.true_and] at h
-      obtain ⟨pre, e, post, h'⟩ := ih h
-      exact ⟨e' :: pre, e, post, by simp [he, h']⟩
-    · exact ⟨[], e', es', by simp [he]⟩
+  fun_induction splitExprList es p with
+  | case1 => simp at h
+  | case2 _ _ he ih =>
+    obtain ⟨pre, e, post, h'⟩ := ih (by simpa [he] using h)
+    simp [h']
+  | case3 => simp
 
 abbrev HoleExp := RExp → RExp
 

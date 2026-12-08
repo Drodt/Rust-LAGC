@@ -251,7 +251,7 @@ def RExp.rename : RExp → RVar → RVar → RExp
 | .ife e1 e2 e3, x, y => .ife (e1.rename x y) (e2.rename x y) (e3.rename x y)
 | .loop lbl body, x, y => .loop lbl (body.rename x y)
 | .refS e1, x, y => .refS (e1.rename x y)
-| .refM e1, x, y => .refS (e1.rename x y)
+| .refM e1, x, y => .refM (e1.rename x y)
 | .assign e1 e2, x, y => .assign (e1.rename x y) (e2.rename x y)
 | .panic,_,_ => .panic
 | .tuple es, x, y =>

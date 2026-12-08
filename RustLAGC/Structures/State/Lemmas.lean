@@ -16,17 +16,8 @@ theorem SymState.extends_iff (σ1 σ2 : SymState) :
   simp only [SymState.extends, SymState.all, AssocList.all_eq, List.all_eq_true, beq_iff_eq,
     SymState.find_noDups, Prod.forall, SymState.toList]
 
-theorem SymState.list_find_noDups (σ : SymState) (x : LVar) (sv : SVal) : (σ.toList.find? (fun y => y.fst == x) = some (x, sv)) ↔ ((x, sv) ∈ σ.toList) := by
-  rw [← SymState.find_noDups]
-  simp only [SymState.find?, SymState.toList, AssocList.find?_eq]
-  constructor
-  · intro h
-    simp [h]
-  · intro h
-    obtain ⟨p, hp, hpv⟩ := Option.map_eq_some_iff.mp h
-    have hpx : p.fst = x := by simpa using List.find?_some hp
-    obtain ⟨px, pv⟩ := p
-    simp_all
+theorem SymState.list_find_noDups (σ : SymState) (x : LVar) (sv : SVal) : (σ.toList.find? (fun y => y.fst == x) = some (x, sv)) ↔ ((x, sv) ∈ σ.toList) :=
+  σ.list.find?_toList_eq_some_iff_mem σ.noDups x sv
 
 theorem SymState.list_find_noDups_unique (σ : SymState) (x y : LVar) (sv : SVal) (h : σ.toList.find? (fun y => y.fst == x) = some (y, sv)) : y = x := by
   simpa using List.find?_some h

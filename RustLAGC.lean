@@ -2,10 +2,15 @@
 -- import RustLAGC.While
 
 import RustLAGC.Structures.Rust.Basic
+import RustLAGC.Structures.Rust.Lemmas
 import RustLAGC.Structures.Value.Basic
+import RustLAGC.Structures.Value.Lemmas
 import RustLAGC.Structures.State.Basic
+import RustLAGC.Structures.State.Lemmas
 import RustLAGC.Structures.Trace.Basic
+import RustLAGC.Structures.Trace.Lemmas
 import RustLAGC.Eval.Basic
+import RustLAGC.Eval.Lemmas
 
 open SVal
 open SymState

@@ -233,21 +233,22 @@ theorem find?_eq_some_iff_mem [BEq α] [LawfulBEq α] (l : AssocList α β) (hND
   induction l with
   | nil => simp
   | cons k v t ih =>
-    simp only [noDups, decide_eq_true_eq] at hND
+    simp only [noDups, decide_eq_true_eq, contains_eq, List.any_eq_true, beq_iff_eq] at hND
     by_cases hk : k = a
     · subst hk
-      simp only [contains_eq, List.any_eq_true, beq_iff_eq, Prod.exists,
-        not_exists] at hND
-      simp only [find?, beq_self_eq_true, Option.some.injEq, toList, List.mem_cons,
-        Prod.mk.injEq, true_and]
-      constructor
-      · intro h; exact Or.inl h.symm
-      · rintro (h | h)
-        · exact h.symm
-        · exact absurd h (fun h => hND.1 _ _ ⟨h, rfl⟩)
-    · simp only [find?, beq_eq_false_iff_ne.mpr hk, toList, List.mem_cons, Prod.mk.injEq,
-        Ne.symm hk, false_and, false_or]
-      exact ih hND.2
+      simp only [find?, beq_self_eq_true, Option.some.injEq, toList, List.mem_cons, Prod.mk.injEq,
+        true_and]
+      exact ⟨fun h => .inl h.symm, fun h => h.elim Eq.symm fun h' => (hND.1 ⟨_, h', rfl⟩).elim⟩
+    · simp [find?, beq_eq_false_iff_ne.mpr hk, Ne.symm hk, ih hND.2, -find?_eq]
+
+/-- Without duplicate keys, finding the entry for `a` in the underlying list is the same as membership. -/
+theorem find?_toList_eq_some_iff_mem [BEq α] [LawfulBEq α] (l : AssocList α β) (hND : l.noDups)
+    (a : α) (b : β) : l.toList.find? (·.1 == a) = some (a, b) ↔ (a, b) ∈ l.toList := by
+  rw [← find?_eq_some_iff_mem l hND, find?_eq, Option.map_eq_some_iff]
+  constructor
+  · intro h; exact ⟨_, h, rfl⟩
+  · rintro ⟨⟨y, w⟩, hp, rfl⟩
+    rwa [show y = a by simpa using List.find?_some hp] at hp
 
 theorem noDups_iff_nodup [BEq α] [LawfulBEq α] (l : AssocList α β) :
     l.noDups ↔ (l.toList.map (·.1)).Nodup := by
