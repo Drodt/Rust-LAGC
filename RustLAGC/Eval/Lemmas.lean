@@ -20,3 +20,19 @@ theorem next_wf (e e' : RExp) (stop : RExp → Bool) (he : HoleExp) (res : nextE
 /-- If `nextExp` returns the identity hole, the selected expression is `e` itself. -/
 theorem next_id (e e' : RExp) (stop : RExp → Bool) (res : nextExp e stop = (e', id)) : e' = e :=
   next_wf e e' stop id res
+
+theorem eval_equiv (σ : SymState) (e : RExp) : eval σ e = evalN σ e := by
+  induction e with
+  | v | pv | panic | loop =>
+    unfold eval evalN nextExp
+    simp [*]
+  | not e1 => sorry
+  | op o e1 e2 => sorry
+  | ife e1 e2 e3 => sorry
+  | block s e2 => sorry
+  | tuple => sorry
+  | arr => sorry
+  | refS => sorry
+  | refM => sorry
+  | assign =>
+    sorry
