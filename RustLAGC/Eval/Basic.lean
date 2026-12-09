@@ -187,8 +187,8 @@ def eval (σ : SymState) (e : RExp) : Set ContTr := match e with
         then {(singleton σ, ⟨ .v (.z (n1 + n2)) ⟩ )}
         else {(singleton σ, ⟨ .panic ⟩ )}
   | .op (.v (.z _)) ROp.add (.v _) => panic! "cannot add number and other value"
-  | .op (.v (.z n1)) ROp.add e2 => replaceCont (eval σ e2) (.op (.v (.z n1)) ROp.add ·)
-  | .op (.v _) ROp.add _ => panic! "cannot only add numbers"
+  | .op (.v _) ROp.add (.v _) => panic! "cannot only add numbers"
+  | .op (.v v1) ROp.add e2 => replaceCont (eval σ e2) (.op (.v v1) ROp.add ·)
   | .op e1 ROp.add e2 => replaceCont (eval σ e1) (.op · ROp.add e2)
   -- subtraction
   | .op (.v (.z n1)) ROp.sub (.v (.z n2)) =>
@@ -196,8 +196,8 @@ def eval (σ : SymState) (e : RExp) : Set ContTr := match e with
         then {(singleton σ, ⟨ .v (.z (n1 - n2)) ⟩ )}
         else {(singleton σ, ⟨ .panic ⟩ )}
   | .op (.v (.z _)) ROp.sub (.v _) => panic! "cannot subtract number and other value"
-  | .op (.v (.z n1)) ROp.sub e2 => replaceCont (eval σ e2) (.op (.v (.z n1)) ROp.sub ·)
-  | .op (.v _) ROp.sub _ => panic! "cannot only subtract numbers"
+  | .op (.v _) ROp.sub (.v _) => panic! "cannot only subtract numbers"
+  | .op (.v v1) ROp.sub e2 => replaceCont (eval σ e2) (.op (.v v1) ROp.sub ·)
   | .op e1 ROp.sub e2 => replaceCont (eval σ e1) (.op · ROp.sub e2)
   -- multiplication
   | .op (.v (.z n1)) ROp.mul (.v (.z n2)) =>
@@ -205,8 +205,8 @@ def eval (σ : SymState) (e : RExp) : Set ContTr := match e with
         then {(singleton σ, ⟨ .v (.z (n1 * n2)) ⟩ )}
         else {(singleton σ, ⟨ .panic ⟩ )}
   | .op (.v (.z _)) ROp.mul (.v _) => panic! "cannot multiply number and other value"
-  | .op (.v (.z n1)) ROp.mul e2 => replaceCont (eval σ e2) (.op (.v (.z n1)) ROp.mul ·)
-  | .op (.v _) ROp.mul _ => panic! "cannot only multiply numbers"
+  | .op (.v _) ROp.mul (.v _) => panic! "cannot only multiply numbers"
+  | .op (.v v1) ROp.mul e2 => replaceCont (eval σ e2) (.op (.v v1) ROp.mul ·)
   | .op e1 ROp.mul e2 => replaceCont (eval σ e1) (.op · ROp.mul e2)
   -- if then else
   | .ife (.v (.b true)) e2 _ => {(singleton σ, ⟨ e2 ⟩ )}
