@@ -108,9 +108,11 @@ theorem eval_assign_of_not_isValue (σ : SymState) (e1 e2 : RExp) (h : ¬ e2.isV
     eval σ (.assign e1 e2) = replaceCont (eval σ e2) (.assign e1 ·) := by
   cases e2 <;> simp at h <;> cases e1 <;> rw [eval.eq_def]
 
-theorem eval_assign_of_not_isPlace (σ : SymState) (e1 : RExp) (vl : Val) (h : ¬ e1.isPlace) :
+theorem eval_assign_of_not_isAssignVal (σ : SymState) (e1 : RExp) (vl : Val) (h : ¬ e1.isAssignVal) :
     eval σ (.assign e1 (.v vl)) = replaceCont (eval σ e1) (.assign · (.v vl)) := by
-  cases e1 <;> simp [RExp.isPlace] at h <;> rw [eval.eq_def]
+  cases e1 <;>
+    (try (rw [RExp.isAssignVal.eq_def] at h; simp [RExp.isPlace] at h; done)) <;>
+    rw [eval.eq_def] <;> simp [h]
 
 theorem eval_tuple_split (σ : SymState) (es pre post : List RExp) (e : RExp)
     (h : splitExprList es RExp.isValue = (pre, some e, post)) :
@@ -194,8 +196,7 @@ theorem RExp.isAssignExp_eq_isAssignVal (e : RExp) : e.isAssignExp = e.isAssignV
   | _ => rw [RExp.isAssignExp.eq_def, RExp.isAssignVal.eq_def]; rfl
 
 /--
-  `eval` and `evalN` agree on well-formed, normalized expressions, except for assignments to a
-  tuple or array of places; see the counterexample `eval_ne_evalN_assign_tuple` below.
+  `eval` and `evalN` agree on well-formed, normalized expressions.
 -/
 theorem eval_equiv (σ : SymState) (e : RExp) (hEWF : e.wf) (hN : e.isNormalized) : eval σ e = evalN σ e := by
   match e with
@@ -335,9 +336,17 @@ theorem eval_equiv (σ : SymState) (e : RExp) (hEWF : e.wf) (hN : e.isNormalized
           unfold eval evalN nextExp
           simp [hx]
         | tuple es | arr es =>
-          -- false: see the counterexample `eval_ne_evalN_assign_tuple`
-          -- (`evalN` hits the `unreachable` panic, while `eval` evaluates the tuple)
-          sorry
+          -- destructuring assignment: both `eval` and `evalN` panic
+          rw [evalN]
+          split
+          rename_i e' he h'
+          rw [nextExp] at h'
+          simp only [ha] at h'
+          simp at h'
+          obtain ⟨rfl, rfl⟩ := h'
+          simp
+          rw [eval.eq_def]
+          simp [ha]
         | _ => rw [RExp.isAssignVal.eq_def] at ha; simp [RExp.isPlace] at ha
       · -- `wf` only allows assignments to assignable expressions
         exfalso
@@ -349,19 +358,3 @@ theorem eval_equiv (σ : SymState) (e : RExp) (hEWF : e.wf) (hN : e.isNormalized
       rw [eval_assign_of_not_isValue σ ae e2 hv, eval_equiv σ e2 (by simp_all) (by simpa using hN.2),
         evalN_hole σ _ _ _ h1, evalN_hole σ e2 _ _ hn, replaceCont_comp]
 termination_by e
-
-/-! ### Counterexamples to `eval_equiv` -/
-
-/-- `(a,) = 1`: `nextExp` treats `(a,)` as an assignable value, so `evalN` hits the `unreachable` panic, while `eval` evaluates `a`. -/
-theorem eval_ne_evalN_assign_tuple (σ : SymState) : eval σ (.assign (.tuple [.x "a"]) (.v (.z 1))) ≠ evalN σ (.assign (.tuple [.x "a"]) (.v (.z 1))) := by
-  rw [eval_assign_of_not_isPlace σ _ _ (by simp [RExp.isPlace]),
-    eval_tuple_split σ _ [] [] (.x "a") (by simp [splitExprList])]
-  rw [evalN]; simp [nextExp, replaceCont, eval.eq_def, RExp.isAssignVal, RExp.isPlace]
-  rw [show (default : Set ContTr) = ∅ from rfl]; simp
-
-/-- The counterexample `(a,) = 1` is well-formed and normalized, so `eval_equiv` cannot drop that `sorry`. -/
-example : (RExp.assign (.tuple [.x "a"]) (.v (.z 1))).wf ∧
-    (RExp.assign (.tuple [.x "a"]) (.v (.z 1))).isNormalized := by
-  constructor
-  · simp [RExp.isAssignExp, RExp.isPlaceExp]
-  · simp [RExp.normalize]

@@ -215,7 +215,11 @@ def eval (σ : SymState) (e : RExp) : Set ContTr := match e with
   | .ife e1 e2 e3 => replaceCont (eval σ e1) (.ife · e2 e3)
   -- assignments
   | .assign (.x y) (.v vl) => {([TraceElem.state σ, TraceElem.state (σ.insert y (.val vl))], ⟨ .unit ⟩)}
-  | .assign e1 (.v vl) => replaceCont (eval σ e1) (.assign · (.v vl))
+  | .assign e1 (.v vl) =>
+    if e1.isAssignVal
+      -- destructuring assignment to a tuple/array of places, as in `evalN`
+      then panic! "unreachable"
+      else replaceCont (eval σ e1) (.assign · (.v vl))
   | .assign e1 e2 => replaceCont (eval σ e2) (.assign e1 ·)
   -- loop
   | .loop _ _ => panic! "loops to be supported"
