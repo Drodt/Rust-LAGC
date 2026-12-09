@@ -313,6 +313,23 @@ def evalN (σ : SymState) (e : RExp) : Set ContTr :=
         replaceCont (evalN σ e') he
 termination_by sizeOf e
 
+/--
+  Decomposes `e` into the redex that `evalN` evaluates and the hole (evaluation context) it is
+  plugged back into, by following `nextExp` until it selects the expression itself.
+-/
+def decompose (e : RExp) : RExp × HoleExp :=
+  match h : nextExp e RExp.isValue with
+  | (e', he) =>
+    if hid : e' = e
+      then (e, id)
+      else
+        have : sizeOf e' < sizeOf e := by
+          have := (nextExp_sizeOf e RExp.isValue).2
+          rw [h] at this
+          exact this.resolve_left hid
+        ((decompose e').1, he ∘ (decompose e').2)
+termination_by sizeOf e
+
 section Examples
 
 /-- `replaceCont` maps a singleton set of continuation traces to a singleton. -/

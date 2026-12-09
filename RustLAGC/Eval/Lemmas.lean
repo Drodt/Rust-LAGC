@@ -71,6 +71,75 @@ theorem evalN_of_nextExp_self (σ : SymState) (e : RExp) (he : HoleExp)
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj (h'.symm.trans h)
   simp
 
+/-- If `nextExp` selects `e` itself, `e` is the redex and the hole is the identity. -/
+theorem decompose_self (e : RExp) (he : HoleExp) (h : nextExp e RExp.isValue = (e, he)) :
+    decompose e = (e, id) := by
+  rw [decompose]; split; rename_i e'' he'' h'
+  obtain ⟨rfl, rfl⟩ := Prod.mk.inj (h'.symm.trans h)
+  simp
+
+/-- Otherwise `decompose` continues in the selected subexpression and composes the holes. -/
+theorem decompose_step (e e' : RExp) (he : HoleExp) (h : nextExp e RExp.isValue = (e', he))
+    (hid : e' ≠ e) : decompose e = ((decompose e').1, he ∘ (decompose e').2) := by
+  conv_lhs => rw [decompose]
+  split; rename_i e'' he'' h'
+  obtain ⟨rfl, rfl⟩ := Prod.mk.inj (h'.symm.trans h)
+  simp [hid]
+
+private theorem sizeOf_lt_of_nextExp {e e' : RExp} {he : HoleExp}
+    (h : nextExp e RExp.isValue = (e', he)) (hid : e' ≠ e) : sizeOf e' < sizeOf e := by
+  have := (nextExp_sizeOf e RExp.isValue).2
+  rw [h] at this
+  exact this.resolve_left hid
+
+/-- `evalN` is the base step on the redex, plugged into the hole: `evalN σ e = replaceCont (evalBase σ r) H`. -/
+theorem evalN_decompose (σ : SymState) (e : RExp) :
+    evalN σ e = replaceCont (evalBase σ (decompose e).1) (decompose e).2 := by
+  rcases hn : nextExp e RExp.isValue with ⟨e', he⟩
+  by_cases hid : e' = e
+  · subst hid
+    rw [evalN_of_nextExp_self σ e' he hn, decompose_self e' he hn]
+    simp
+  · have := sizeOf_lt_of_nextExp hn hid
+    rw [evalN_hole σ e e' he hn, evalN_decompose σ e', decompose_step e e' he hn hid,
+      replaceCont_comp]
+termination_by sizeOf e
+
+/-- Plugging the redex back into its hole gives the original expression. -/
+theorem decompose_wf (e : RExp) : (decompose e).2 (decompose e).1 = e := by
+  rcases hn : nextExp e RExp.isValue with ⟨e', he⟩
+  by_cases hid : e' = e
+  · subst hid
+    simp [decompose_self e' he hn]
+  · have := sizeOf_lt_of_nextExp hn hid
+    rw [decompose_step e e' he hn hid]
+    simp [decompose_wf e', next_wf e e' _ he hn]
+termination_by sizeOf e
+
+/-- The redex found by `decompose` is one that `nextExp` selects itself. -/
+theorem decompose_redex (e : RExp) :
+    (nextExp (decompose e).1 RExp.isValue).1 = (decompose e).1 := by
+  rcases hn : nextExp e RExp.isValue with ⟨e', he⟩
+  by_cases hid : e' = e
+  · subst hid
+    simp [decompose_self e' he hn, hn]
+  · have := sizeOf_lt_of_nextExp hn hid
+    rw [decompose_step e e' he hn hid]
+    exact decompose_redex e'
+termination_by sizeOf e
+
+/-- Membership in `evalN`: a continuation trace of `e` is a base-step result plugged into the hole. -/
+theorem mem_evalN_iff (σ : SymState) (e : RExp) (τ : SymTrace) (e' : RExp) :
+    (τ, ⟨e'⟩) ∈ evalN σ e ↔
+      ∃ e₀, (τ, ⟨e₀⟩) ∈ evalBase σ (decompose e).1 ∧ (decompose e).2 e₀ = e' := by
+  rw [evalN_decompose]
+  simp only [replaceCont, Set.mem_image, Prod.mk.injEq]
+  constructor
+  · rintro ⟨⟨τ', ⟨e₀⟩⟩, hmem, rfl, h⟩
+    exact ⟨e₀, hmem, ContMarker.mk.inj h⟩
+  · rintro ⟨e₀, hmem, rfl⟩
+    exact ⟨(τ, ⟨e₀⟩), hmem, rfl, rfl⟩
+
 /-- `eval` on `.not e` for a non-value `e` evaluates `e` and wraps the result in `.not`. -/
 theorem eval_not_of_not_isValue (σ : SymState) (e : RExp) (h : ¬ e.isValue) :
     eval σ (.not e) = replaceCont (eval σ e) .not := by
@@ -203,6 +272,47 @@ theorem RExp.isAssignExp_eq_isAssignVal (e : RExp) : e.isAssignExp = e.isAssignV
     simp only [RExp.isPlaceExp, RExp.isPlace, Bool.false_or]
     exact Bool.eq_iff_iff.mpr (by simp [List.all_eq_true]; exact forall₂_congr fun e he => by rw [ih e he])
   | _ => rw [RExp.isAssignExp.eq_def, RExp.isAssignVal.eq_def]; rfl
+
+/-- Place expressions (`isPlaceExp`) are exactly the places (`isPlace`). -/
+theorem RExp.isPlaceExp_eq_isPlace (e : RExp) : e.isPlaceExp = e.isPlace := by
+  cases e <;> rfl
+
+/--
+  For well-formed expressions, `nextExp` (with `stop = isValue`) selects a redex in one call:
+  applying `nextExp` again to the selected expression selects it itself.
+-/
+theorem nextExp_idem (e : RExp) (stop : RExp → Bool) (hs : stop = RExp.isValue) (hwf : e.wf) :
+    (nextExp (nextExp e stop).1 RExp.isValue).1 = (nextExp e stop).1 := by
+  fun_induction nextExp e stop with
+  | case27 _ _ hall _ _ hs' | case30 _ _ hall _ _ hs' =>
+    obtain ⟨_, _, _, h'⟩ := splitExprList_some hall
+    simp [h'] at hs'
+  | _ =>
+    subst hs
+    first
+    | (simp_all; done)
+    | (rw [nextExp]; simp_all)
+    | (exfalso; simp_all [RExp.isAssignExp_eq_isAssignVal, RExp.isPlaceExp_eq_isPlace]; done)
+    | (dsimp only; rw [nextExp])
+
+/-- For well-formed expressions, `decompose` is just `nextExp` with `stop = isValue`. -/
+theorem decompose_eq_nextExp (e : RExp) (hwf : e.wf) : decompose e = nextExp e RExp.isValue := by
+  rcases hn : nextExp e RExp.isValue with ⟨r, he⟩
+  by_cases hid : r = e
+  · subst hid
+    have := nextExp_self_hole r RExp.isValue (by simp [hn])
+    simp only [hn] at this
+    simp [decompose_self r he hn, this]
+  · have hfix := nextExp_idem e RExp.isValue rfl hwf
+    simp only [hn] at hfix
+    rw [decompose_step e r he hn hid,
+      decompose_self r (nextExp r RExp.isValue).2 (Prod.ext hfix rfl)]
+    rfl
+
+/-- For well-formed expressions, `evalN` is the base step on the expression selected by `nextExp`. -/
+theorem evalN_eq_nextExp (σ : SymState) (e : RExp) (hwf : e.wf) :
+    evalN σ e = replaceCont (evalBase σ (nextExp e RExp.isValue).1) (nextExp e RExp.isValue).2 := by
+  rw [evalN_decompose, decompose_eq_nextExp e hwf]
 
 -- TODO: prove that one evaluation step preserves well-formedness: every continuation expression
 -- in `evalN σ e` (equivalently `eval σ e`) is `wf` whenever `e` is. Since expressions are
