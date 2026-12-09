@@ -21,12 +21,26 @@ theorem next_wf (e e' : RExp) (stop : RExp → Bool) (he : HoleExp) (res : nextE
 theorem next_id (e e' : RExp) (stop : RExp → Bool) (res : nextExp e stop = (e', id)) : e' = e :=
   next_wf e e' stop id res
 
-theorem eval_equiv (σ : SymState) (e : RExp) : eval σ e = evalN σ e := by
+theorem eval_equiv (σ : SymState) (e : RExp) (hN : e.isNormalized) : eval σ e = evalN σ e := by
   induction e with
   | v | pv | panic | loop =>
     unfold eval evalN nextExp
     simp [*]
-  | not e1 => sorry
+  | not e1 ih =>
+    unfold eval evalN nextExp
+    induction e1 with
+    | v vl =>
+      induction vl with
+      | b bv =>
+        induction bv <;> simp [*, RExp.isValue, RExp.asValue]
+      | _ => simp [*, RExp.isValue, RExp.asValue]
+    | not e2 ih2 =>
+      simp [*, nextExp]
+      simp [*, RExp.normalize] at ih
+      rw [ih]
+      sorry
+      sorry
+    | _ => sorry
   | op o e1 e2 => sorry
   | ife e1 e2 e3 => sorry
   | block s e2 => sorry

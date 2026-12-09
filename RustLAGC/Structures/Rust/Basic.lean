@@ -172,11 +172,11 @@ def RExp.induction {motive : RExp -> Sort v}
 
 namespace RExp
 
-def asValue (e : RExp) : Option Val := match e with
+@[simp] def asValue (e : RExp) : Option Val := match e with
 | .v val => some val
 | _ => none
 
-def isValue (e : RExp) : Bool := e.asValue.isSome
+@[simp] def isValue (e : RExp) : Bool := e.asValue.isSome
 
 def isPlaceExp (e : RExp) : Bool := match e with
 | .x _ => true

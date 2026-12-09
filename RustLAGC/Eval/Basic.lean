@@ -164,6 +164,7 @@ def eval (σ : SymState) (e : RExp) : Set ContTr := match e with
   -- not
   | .not (.v (.b true)) => {(singleton σ, ⟨ .v (.b false) ⟩ )}
   | .not (.v (.b false)) => {(singleton σ, ⟨ .v (.b true) ⟩ )}
+  | .not (.v _) => panic! "only boolean values are allowed"
   | .not e' => replaceCont (eval σ e') .not
   -- block
   | .block [] (.v vl) => {(singleton σ, ⟨.v vl⟩)}
@@ -261,6 +262,7 @@ def evalN (σ : SymState) (e : RExp) : Set ContTr :=
       | .x y => {(singleton σ, ⟨ .v (σ.find! y).asVal! ⟩)}
       | .not (.v (.b true)) => {(singleton σ, ⟨ .v (.b false) ⟩ )}
       | .not (.v (.b false)) => {(singleton σ, ⟨ .v (.b true) ⟩ )}
+      | .not (.v vl) => panic! "only boolean values are allowed"
       | .block [] (.v vl) => {(singleton σ, ⟨.v vl⟩)}
       | .block (.decl x (.v vl) :: s) e2 =>
         {([TraceElem.state σ, TraceElem.state (σ.insert x' (.val vl))], ⟨(RExp.block s e2).rename x x'⟩) | (x' : RVar) (_ : ¬(x' ∈ σ.dom))}
