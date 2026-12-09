@@ -263,6 +263,36 @@ def RExp.rename : RExp → RVar → RVar → RExp
 | .block s e2, x, y => .block (s.map (RStmt.rename · x y)) (e2.rename x y)
 end
 
+@[simp] def RStmt.exprs : RStmt → List RExp
+| .decl _ e => [e]
+| .expr e => [e]
+
+mutual
+/-- A statement is well-formed if its expression is. -/
+@[simp] def RStmt.wf : RStmt → Bool
+| .decl _ e => e.wf
+| .expr e => e.wf
+
+/--
+  Well-formedness of expressions: assignments only assign to assignable expressions,
+  references are only taken of places, and all subexpressions are well-formed.
+-/
+@[simp] def RExp.wf : RExp → Bool
+| .v _ => true
+| .x _ => true
+| .not e1 => e1.wf
+| .op e1 _ e2 => e1.wf ∧ e2.wf
+| .ife e1 e2 e3 => e1.wf ∧ e2.wf ∧ e3.wf
+| .assign e1 e2 => e1.isAssignExp ∧ e1.wf ∧ e2.wf
+| .arr es => es.attach.all (fun ⟨e, _⟩ => e.wf)
+| .tuple es => es.attach.all (fun ⟨e, _⟩ => e.wf)
+| .refS e => e.isPlaceExp ∧ e.wf
+| .refM e => e.isPlaceExp ∧ e.wf
+| .panic => true
+| .loop _ e => e.wf
+| .block s e => s.attach.all (fun ⟨st, _⟩ => st.wf) ∧ e.wf
+end
+
 /--
   Function definition in Rust
 
