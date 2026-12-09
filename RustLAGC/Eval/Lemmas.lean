@@ -62,6 +62,15 @@ theorem evalN_hole (σ : SymState) (e e' : RExp) (he : HoleExp) (h : nextExp e R
     obtain ⟨rfl, rfl⟩ := Prod.mk.inj (h'.symm.trans h)
     simp [hid]
 
+/-- If `nextExp` selects `e` itself, `evalN` is the base step `evalBase`. -/
+theorem evalN_of_nextExp_self (σ : SymState) (e : RExp) (he : HoleExp)
+    (h : nextExp e RExp.isValue = (e, he)) : evalN σ e = evalBase σ e := by
+  rw [evalN]
+  split
+  rename_i e'' he'' h'
+  obtain ⟨rfl, rfl⟩ := Prod.mk.inj (h'.symm.trans h)
+  simp
+
 /-- `eval` on `.not e` for a non-value `e` evaluates `e` and wraps the result in `.not`. -/
 theorem eval_not_of_not_isValue (σ : SymState) (e : RExp) (h : ¬ e.isValue) :
     eval σ (.not e) = replaceCont (eval σ e) .not := by
@@ -195,18 +204,22 @@ theorem RExp.isAssignExp_eq_isAssignVal (e : RExp) : e.isAssignExp = e.isAssignV
     exact Bool.eq_iff_iff.mpr (by simp [List.all_eq_true]; exact forall₂_congr fun e he => by rw [ih e he])
   | _ => rw [RExp.isAssignExp.eq_def, RExp.isAssignVal.eq_def]; rfl
 
+-- TODO: prove that one evaluation step preserves well-formedness: every continuation expression
+-- in `evalN σ e` (equivalently `eval σ e`) is `wf` whenever `e` is. Since expressions are
+-- normalized between two steps, this lets `eval_equiv` be applied at every step.
+
 /--
   `eval` and `evalN` agree on well-formed, normalized expressions.
 -/
 theorem eval_equiv (σ : SymState) (e : RExp) (hEWF : e.wf) (hN : e.isNormalized) : eval σ e = evalN σ e := by
   match e with
   | .v _ | .x _ | .panic | .loop _ _ =>
-    unfold eval evalN nextExp
+    unfold eval evalN evalBase nextExp
     simp [*]
   | .not e1 =>
     by_cases hv : e1.isValue
     · obtain ⟨vl, rfl⟩ : ∃ vl, e1 = .v vl := by cases e1 <;> simp_all
-      unfold eval evalN nextExp
+      unfold eval evalN evalBase nextExp
       cases vl with
       | b bv => cases bv <;> simp [RExp.isValue, RExp.asValue]
       | _ => simp [RExp.isValue, RExp.asValue]
@@ -222,7 +235,7 @@ theorem eval_equiv (σ : SymState) (e : RExp) (hEWF : e.wf) (hN : e.isNormalized
     · obtain ⟨vl1, rfl⟩ : ∃ vl, e1 = .v vl := by cases e1 <;> simp_all
       by_cases hv2 : e2.isValue
       · obtain ⟨vl2, rfl⟩ : ∃ vl, e2 = .v vl := by cases e2 <;> simp_all
-        unfold eval evalN nextExp
+        unfold eval evalN evalBase nextExp
         cases o <;> cases vl1 <;> cases vl2 <;> simp
       · rcases hn : nextExp e2 RExp.isValue with ⟨e', he⟩
         have h1 : nextExp (.op (.v vl1) o e2) RExp.isValue = (e', (.op (.v vl1) o ·) ∘ he) := by
@@ -238,7 +251,7 @@ theorem eval_equiv (σ : SymState) (e : RExp) (hEWF : e.wf) (hN : e.isNormalized
     simp only [RExp.isNormalized, RExp.normalize, RExp.ife.injEq, decide_eq_true_eq] at hN
     by_cases hv : e1.isValue
     · obtain ⟨vl, rfl⟩ : ∃ vl, e1 = .v vl := by cases e1 <;> simp_all
-      unfold eval evalN nextExp
+      unfold eval evalN evalBase nextExp
       cases vl with
       | b bv => cases bv <;> simp
       | _ => simp
@@ -252,7 +265,7 @@ theorem eval_equiv (σ : SymState) (e : RExp) (hEWF : e.wf) (hN : e.isNormalized
       decide_eq_true_eq] at hN
     by_cases hv : e1.isValue
     · obtain ⟨vl, rfl⟩ : ∃ vl, e1 = .v vl := by cases e1 <;> simp_all
-      unfold eval evalN nextExp
+      unfold eval evalN evalBase nextExp
       simp
     · rcases hn : nextExp e1 RExp.isValue with ⟨e', he⟩
       have h1 : nextExp (.block [] e1) RExp.isValue = (e', (.block [] ·) ∘ he) := by
@@ -266,7 +279,7 @@ theorem eval_equiv (σ : SymState) (e : RExp) (hEWF : e.wf) (hN : e.isNormalized
       exact hN.1.1
     by_cases hv : e0.isValue
     · obtain ⟨vl, rfl⟩ : ∃ vl, e0 = .v vl := by cases e0 <;> simp_all
-      unfold eval evalN nextExp
+      unfold eval evalN evalBase nextExp
       simp
     · rcases hn : nextExp e0 RExp.isValue with ⟨e', he⟩
       have h1 : nextExp (.block (.decl x e0 :: s) e2) RExp.isValue
@@ -282,7 +295,7 @@ theorem eval_equiv (σ : SymState) (e : RExp) (hEWF : e.wf) (hN : e.isNormalized
       exact hN.1.1
     by_cases hv : e0.isValue
     · obtain ⟨vl, rfl⟩ : ∃ vl, e0 = .v vl := by cases e0 <;> simp_all
-      unfold eval evalN nextExp
+      unfold eval evalN evalBase nextExp
       simp
     · rcases hn : nextExp e0 RExp.isValue with ⟨e', he⟩
       have h1 : nextExp (.block (.expr e0 :: s) e2) RExp.isValue
@@ -314,14 +327,14 @@ theorem eval_equiv (σ : SymState) (e : RExp) (hEWF : e.wf) (hN : e.isNormalized
   | .refS e1 =>
     by_cases hp : e1.isPlace
     · obtain ⟨y, rfl⟩ : ∃ y, e1 = .x y := by cases e1 <;> simp_all [RExp.isPlace]
-      unfold eval evalN nextExp
+      unfold eval evalN evalBase nextExp
       simp [RExp.isPlace]
     · -- `wf` only allows references to places
       exfalso; cases e1 <;> simp_all [RExp.isPlaceExp, RExp.isPlace]
   | .refM e1 =>
     by_cases hp : e1.isPlace
     · obtain ⟨y, rfl⟩ : ∃ y, e1 = .x y := by cases e1 <;> simp_all [RExp.isPlace]
-      unfold eval evalN nextExp
+      unfold eval evalN evalBase nextExp
       simp [RExp.isPlace]
     · -- `wf` only allows references to places
       exfalso; cases e1 <;> simp_all [RExp.isPlaceExp, RExp.isPlace]
@@ -333,7 +346,7 @@ theorem eval_equiv (σ : SymState) (e : RExp) (hEWF : e.wf) (hN : e.isNormalized
       · cases ae with
         | x y =>
           have hx : (RExp.x y).isAssignVal = true := by rw [RExp.isAssignVal.eq_def]; rfl
-          unfold eval evalN nextExp
+          unfold eval evalN evalBase nextExp
           simp [hx]
         | tuple es | arr es =>
           -- destructuring assignment: both `eval` and `evalN` panic
@@ -347,6 +360,7 @@ theorem eval_equiv (σ : SymState) (e : RExp) (hEWF : e.wf) (hN : e.isNormalized
           simp
           rw [eval.eq_def]
           simp [ha]
+          rw [evalBase.eq_def]; rfl
         | _ => rw [RExp.isAssignVal.eq_def] at ha; simp [RExp.isPlace] at ha
       · -- `wf` only allows assignments to assignable expressions
         exfalso
