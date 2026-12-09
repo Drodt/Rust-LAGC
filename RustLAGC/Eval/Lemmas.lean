@@ -66,6 +66,17 @@ theorem eval_not_of_not_isValue (σ : SymState) (e : RExp) (h : ¬ e.isValue) :
     eval σ (.not e) = replaceCont (eval σ e) .not := by
   cases e <;> simp at h <;> rw [eval.eq_def]
 
+/-- `eval` on `.op e1 o e2` with a non-value `e1` evaluates `e1` first. -/
+theorem eval_op_of_not_isValue_left (σ : SymState) (e1 e2 : RExp) (o : ROp) (h : ¬ e1.isValue) :
+    eval σ (.op e1 o e2) = replaceCont (eval σ e1) (.op · o e2) := by
+  cases e1 <;> simp at h <;> cases o <;> rw [eval.eq_def]
+
+/-- `eval` on `.op (.v v1) o e2` with a non-value `e2` evaluates `e2`. -/
+theorem eval_op_of_not_isValue_right (σ : SymState) (v1 : Val) (e2 : RExp) (o : ROp)
+    (h : ¬ e2.isValue) :
+    eval σ (.op (.v v1) o e2) = replaceCont (eval σ e2) (.op (.v v1) o ·) := by
+  cases e2 <;> simp at h <;> cases o <;> cases v1 <;> rw [eval.eq_def]
+
 theorem eval_equiv (σ : SymState) (e : RExp) (hN : e.isNormalized) : eval σ e = evalN σ e := by
   induction e with
   | v | pv | panic | loop =>
@@ -86,7 +97,27 @@ theorem eval_equiv (σ : SymState) (e : RExp) (hN : e.isNormalized) : eval σ e 
         rw [nextExp]; simp_all
       rw [eval_not_of_not_isValue σ e1 hv, ih hN1, evalN_hole σ _ _ _ h1,
         evalN_hole σ e1 _ _ hn, replaceCont_comp]
-  | op o e1 e2 => sorry
+  | op o e1 e2 e1ih e2ih =>
+    simp only [RExp.isNormalized, RExp.normalize, RExp.op.injEq, true_and, decide_eq_true_eq] at hN
+    by_cases hv1 : e1.isValue
+    · obtain ⟨vl1, rfl⟩ : ∃ vl, e1 = .v vl := by cases e1 <;> simp_all
+      by_cases hv2 : e2.isValue
+      · -- both operands are values: both functions take the same base case
+        obtain ⟨vl2, rfl⟩ : ∃ vl, e2 = .v vl := by cases e2 <;> simp_all
+        unfold eval evalN nextExp
+        cases o <;> cases vl1 <;> cases vl2 <;> simp
+      · -- only `e2` is left to evaluate
+        rcases hn : nextExp e2 RExp.isValue with ⟨e', he⟩
+        have h1 : nextExp (.op (.v vl1) o e2) RExp.isValue = (e', (.op (.v vl1) o ·) ∘ he) := by
+          rw [nextExp]; simp_all
+        rw [eval_op_of_not_isValue_right σ vl1 e2 o hv2, e2ih (by simpa using hN.2),
+          evalN_hole σ _ _ _ h1, evalN_hole σ e2 _ _ hn, replaceCont_comp]
+    · -- `e1` is evaluated first
+      rcases hn : nextExp e1 RExp.isValue with ⟨e', he⟩
+      have h1 : nextExp (.op e1 o e2) RExp.isValue = (e', (.op · o e2) ∘ he) := by
+        rw [nextExp]; simp_all
+      rw [eval_op_of_not_isValue_left σ e1 e2 o hv1, e1ih (by simpa using hN.1),
+        evalN_hole σ _ _ _ h1, evalN_hole σ e1 _ _ hn, replaceCont_comp]
   | ife e1 e2 e3 => sorry
   | block s e2 => sorry
   | tuple => sorry
