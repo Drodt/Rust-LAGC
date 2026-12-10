@@ -337,3 +337,49 @@ structure RProg where
   prog ::
   foo  : List RFunc
   main : RFunc
+
+mutual
+@[simp] def RStmt.getLoops : RStmt → List RExp
+| .decl _ e => e.getLoops
+| .expr e => e.getLoops
+
+@[simp] def RExp.getLoops : RExp → List RExp
+| .v _ => []
+| .x _ => []
+| .not e => e.getLoops
+| .op e1 _ e2 => e1.getLoops ++ e2.getLoops
+| .ife e1 e2 e3 => e1.getLoops ++ e2.getLoops ++ e3.getLoops
+| .block s e => s.attach.flatMap (fun ⟨x,_⟩ => x.getLoops) ++ e.getLoops
+| .refS e => e.getLoops
+| .refM e => e.getLoops
+| .panic => []
+| .index e1 e2 => e1.getLoops ++ e2.getLoops
+| .enumerate e _ => e.getLoops
+| .tuple es => es.attach.flatMap (fun ⟨x,_⟩ => x.getLoops)
+| .arr es => es.attach.flatMap (fun ⟨x,_⟩ => x.getLoops)
+| .assign e1 e2 => e1.getLoops ++ e2.getLoops
+| .loop lbl e => [.loop lbl e] ++ e.getLoops
+end
+
+@[simp] def getLoopFromList (es : List RExp) (lbl : Label) : Option RExp :=
+  es.find? (fun x => match x with
+    | .loop lbl' _ => lbl == lbl'
+    | _ => false)
+
+@[simp] def uniqueLabels (es : List RExp) : Prop :=
+  (es.filterMap
+    (fun x => match x with
+    | .loop lbl _ => some lbl
+    | _ => none)).length ≤ 1
+
+@[simp] def RFunc.getLoops (foo : RFunc) : List RExp := foo.exp.getLoops
+
+@[simp] def RProg.getLoops (P : RProg) : List RExp :=
+  P.foo.attach.flatMap (fun ⟨x,_⟩ => x.getLoops) ++ P.main.getLoops
+
+@[simp] def RProg.getLoop (P : RProg) (lbl : Label) : Option RExp :=
+  getLoopFromList P.getLoops lbl
+
+@[simp] def RProg.wf (P : RProg) : Prop :=
+  -- TODO: expand
+  uniqueLabels P.getLoops
