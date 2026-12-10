@@ -150,6 +150,22 @@ def nextExp (e : RExp) (stop : RExp → Bool) : RExp × HoleExp := match e with
         let (e', he) := nextExp e1 stop
         (e', fun x => .arr (es1 ++ [he x] ++ es2))
       | (_, none, _) => panic! "unreachable: some element does not satisfy `stop`"
+| .index e1 e2 =>
+  if stop e1 ∧ e2.isValue
+    then (.index e1 e2, id)
+    else if ¬ stop e1
+      then
+        let (e', he) := nextExp e1 stop
+        (e', (.index · e2) ∘ he)
+      else
+        let (e', he) := nextExp e2 RExp.isValue
+        (e', (.index e1 ·) ∘ he)
+| .enumerate e1 n =>
+  if e1.isValue
+    then (.enumerate e1 n, id)
+    else
+      let (e', he) := nextExp e1 RExp.isValue
+      (e', (.enumerate · n) ∘ he)
 termination_by e
 
 /--
@@ -240,6 +256,17 @@ def eval (σ : SymState) (e : RExp) : Set ContTr := match e with
     | (_, none, _) => match es.mapM RExp.asValue with
       | some vs => {(singleton σ, ⟨ .v (.arr vs) ⟩)}
       | none => panic! "unreachable: array element is neither a value nor evaluable"
+  | .index (.v (.arr vs)) (.v (.z i)) =>
+    if hi : i ≥ 0 ∧ vs.length > i
+      then
+        let f : Fin vs.length := ⟨i.toNat, by omega⟩
+        {(singleton σ, ⟨.v (vs.get f)⟩)}
+      else {(singleton σ, ⟨.panic⟩)}
+  | .index (.v _) (.v _) => panic! "unreachable"
+  | .index (.v vl) e2 => replaceCont (eval σ e2) (.index (.v vl) ·)
+  | .index e1 e2 => replaceCont (eval σ e1) (.index · e2)
+  | .enumerate (.v vl) n => {(singleton σ, ⟨.v (.arr (List.replicate n vl))⟩)}
+  | .enumerate e1 n => replaceCont (eval σ e1) (.enumerate · n)
 termination_by e
 
 /--
@@ -298,6 +325,13 @@ def evalBase (σ : SymState) (e : RExp) : Set ContTr := match e with
   | .assign (.x y) (.v vl) => {([TraceElem.state σ, TraceElem.state (σ.insert y (.val vl))], ⟨ .unit ⟩)}
   | .loop _ _ => panic! "loops to be supported"
   | .panic => {([.event σ EventMarker.panicEv σ], ⟨ .v (.tuple []) ⟩)}
+  | .index (.v (.arr vs)) (.v (.z i)) =>
+    if hi : i ≥ 0 ∧ vs.length > i
+      then
+        let f : Fin vs.length := ⟨i.toNat, by omega⟩
+        {(singleton σ, ⟨.v (vs.get f)⟩)}
+      else {(singleton σ, ⟨.panic⟩)}
+  | .enumerate (.v vl) n => {(singleton σ, ⟨.v (.arr (List.replicate n vl))⟩)}
   | _ => panic! "unreachable"
 
 def evalN (σ : SymState) (e : RExp) : Set ContTr :=

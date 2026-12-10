@@ -45,15 +45,25 @@ inductive RExp where
   | x     : RVar   → RExp
   | not   : RExp → RExp
   | op    : RExp → ROp → RExp → RExp
+  | assign : RExp → RExp → RExp
+  | arr   : List RExp → RExp
+  | tuple : List RExp → RExp
+  -- call
+  -- method call
+  -- match
+  -- field access
+  | index : RExp → RExp → RExp
+  | refS : RExp → RExp
+  | refM : RExp → RExp
+  -- break
+  -- continue
+  -- return
+  -- struct
+  | enumerate : RExp → Nat → RExp
   | block : List RStmt → RExp → RExp
   | ife   : RExp → RExp → RExp → RExp
   | loop  : Label → RExp → RExp
   | panic : RExp
-  | tuple : List RExp → RExp
-  | arr   : List RExp → RExp
-  | refS : RExp → RExp
-  | refM : RExp → RExp
-  | assign : RExp → RExp → RExp
   deriving Inhabited
 end
 
@@ -110,6 +120,8 @@ def RExp.reprPrec : RExp → Nat → Format
     Format.paren (Format.joinSep (es.attach.map fun ⟨e, _⟩ => RExp.reprPrec e 0) ("," ++ Format.line))
   | .arr es, _ =>
     Format.bracket "[" (Format.joinSep (es.attach.map fun ⟨e, _⟩ => RExp.reprPrec e 0) ("," ++ Format.line)) "]"
+  | .index e1 e2, _ => (RExp.reprPrec e1 0) ++ "[" ++ RExp.reprPrec e2 0 ++ "]"
+  | .enumerate e n, _ => "[" ++ RExp.reprPrec e 0 ++ "; " ++ repr n ++ "]"
 
 end
 
@@ -143,32 +155,41 @@ def RExp.induction {motive : RExp -> Sort v}
   (refS : ∀ e : RExp, motive e → motive (RExp.refS e))
   (refM : ∀ e : RExp, motive e → motive (RExp.refM e))
   (assign : ∀ e1 e2 : RExp, motive e1 → motive e2 → motive (RExp.assign e1 e2))
+  (index : ∀ e1 e2 : RExp, motive e1 → motive e2 → motive (RExp.index e1 e2))
+  (enumerate : ∀ n : Nat, ∀ e : RExp, motive e → motive (RExp.enumerate e n))
   (e : RExp) : motive e := match e with
   | .v val => v val
   | .x y => pv y
-  | .not e' => not e' (@induction motive v pv not block op ife loop panic tuple arr refS refM assign e')
-  | .block s e' => block s e' (@induction motive v pv not block op ife loop panic tuple arr refS refM assign e')
-  | .refS e' => refS e' (@induction motive v pv not block op ife loop panic tuple arr refS refM assign e')
-  | .refM e' => refM e' (@induction motive v pv not block op ife loop panic tuple arr refS refM assign e')
+  | .not e' => not e' (@induction motive v pv not block op ife loop panic tuple arr refS refM assign index enumerate e')
+  | .block s e' => block s e' (@induction motive v pv not block op ife loop panic tuple arr refS refM assign index enumerate e')
+  | .refS e' => refS e' (@induction motive v pv not block op ife loop panic tuple arr refS refM assign index enumerate e')
+  | .refM e' => refM e' (@induction motive v pv not block op ife loop panic tuple arr refS refM assign index enumerate e')
   | .op e1 o e2 =>
       op o e1 e2
-        (@induction motive v pv not block op ife loop panic tuple arr refS refM assign e1)
-        (@induction motive v pv not block op ife loop panic tuple arr refS refM assign e2)
+        (@induction motive v pv not block op ife loop panic tuple arr refS refM assign index enumerate e1)
+        (@induction motive v pv not block op ife loop panic tuple arr refS refM assign index enumerate e2)
   | .ife e1 e2 e3 =>
       ife e1 e2 e3
-        (@induction motive v pv not block op ife loop panic tuple arr refS refM assign e1)
-        (@induction motive v pv not block op ife loop panic tuple arr refS refM assign e2)
-        (@induction motive v pv not block op ife loop panic tuple arr refS refM assign e3)
+        (@induction motive v pv not block op ife loop panic tuple arr refS refM assign index enumerate e1)
+        (@induction motive v pv not block op ife loop panic tuple arr refS refM assign index enumerate e2)
+        (@induction motive v pv not block op ife loop panic tuple arr refS refM assign index enumerate e3)
   | .loop lbl e' =>
     loop lbl e'
-      (@induction motive v pv not block op ife loop panic tuple arr refS refM assign e')
+      (@induction motive v pv not block op ife loop panic tuple arr refS refM assign index enumerate e')
   | .panic => panic
-  | .tuple vs => tuple vs fun x _ => @induction motive v pv not block op ife loop panic tuple arr refS refM assign x
-  | .arr vs => arr vs fun x _ => @induction motive v pv not block op ife loop panic tuple arr refS refM assign x
+  | .tuple vs => tuple vs fun x _ => @induction motive v pv not block op ife loop panic tuple arr refS refM assign index enumerate x
+  | .arr vs => arr vs fun x _ => @induction motive v pv not block op ife loop panic tuple arr refS refM assign index enumerate x
   | .assign e1 e2 =>
       assign e1 e2
-        (@induction motive v pv not block op ife loop panic tuple arr refS refM assign e1)
-        (@induction motive v pv not block op ife loop panic tuple arr refS refM assign e2)
+        (@induction motive v pv not block op ife loop panic tuple arr refS refM assign index enumerate e1)
+        (@induction motive v pv not block op ife loop panic tuple arr refS refM assign index enumerate e2)
+  | .index e1 e2 =>
+      index e1 e2
+        (@induction motive v pv not block op ife loop panic tuple arr refS refM assign index enumerate e1)
+        (@induction motive v pv not block op ife loop panic tuple arr refS refM assign index enumerate e2)
+  | .enumerate e1 n =>
+      enumerate n e1
+        (@induction motive v pv not block op ife loop panic tuple arr refS refM assign index enumerate e1)
 
 namespace RExp
 
@@ -233,6 +254,8 @@ def RExp.normalize (e : RExp) : RExp := match e with
 | .assign e1 e2 => .assign e1.normalize e2.normalize
 | .panic => .panic
 | .block s e => .block (s.map RStmt.normalize) e.normalize
+| .index e1 e2 => .index e1.normalize e2.normalize
+| .enumerate e1 n => .enumerate e1.normalize n
 | e => e
 end
 
@@ -261,6 +284,8 @@ def RExp.rename : RExp → RVar → RVar → RExp
   let es' := es.attach.map (fun ⟨e, _⟩ => e.rename x y)
   .arr es'
 | .block s e2, x, y => .block (s.map (RStmt.rename · x y)) (e2.rename x y)
+| .index e1 e2, x, y => .index (e1.rename x y) (e2.rename x y)
+| .enumerate e' n, x, y => .enumerate (e'.rename x y) n
 end
 
 @[simp] def RStmt.exprs : RStmt → List RExp
@@ -291,6 +316,8 @@ mutual
 | .panic => true
 | .loop _ e => e.wf
 | .block s e => s.attach.all (fun ⟨st, _⟩ => st.wf) ∧ e.wf
+| .index e1 e2 => e1.wf ∧ e2.wf
+| .enumerate e' _ => e'.wf
 end
 
 /--
