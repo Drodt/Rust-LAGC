@@ -50,7 +50,7 @@ structure EventMarker where
 
 @[simp] def EventMarker.invREvX (foo : String) (i : CId) (args : List LVar) := EventMarker.mk "invREv" ([.fn foo] ++ [.cid i] ++ args.map .var)
 
-@[simp] def EventMarker.retEv (X : LVar) := EventMarker.mk "retEv" [.var X]
+@[simp] def EventMarker.retEv (v : Val) := EventMarker.mk "retEv" [.val v]
 
 @[simp] def EventMarker.compREv (i : CId) (v : Val) := EventMarker.mk "compREv" ([.cid i] ++ [.val v])
 
@@ -101,6 +101,8 @@ open EventMarker
   Singleton trace
 -/
 def SymTrace.singleton (s : SymState) : SymTrace := [ TraceElem.state s ]
+
+def SymTrace.retEv (σ : SymState) (v : Val) : SymTrace := [.event σ (EventMarker.retEv v) σ]
 
 def SymTrace.compREvX (σ : SymState) (i : CId) (X : LVar) : SymTrace := [.event σ (EventMarker.compREvX i X) (σ.updateVar X .sym)]
 

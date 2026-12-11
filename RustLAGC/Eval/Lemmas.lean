@@ -152,6 +152,11 @@ theorem eval_not_of_not_isValue (P : RProg) (σ : SymState) (e : RExp) (h : ¬ e
     eval P σ (.not e) = replaceCont (eval P σ e) .not := by
   cases e <;> simp at h <;> rw [eval.eq_def]
 
+/-- `eval` on `.ret e` for a non-value `e` evaluates `e` and wraps the result in `.ret`. -/
+theorem eval_ret_of_not_isValue (P : RProg) (σ : SymState) (e : RExp) (h : ¬ e.isValue) :
+    eval P σ (.ret e) = replaceCont (eval P σ e) .ret := by
+  cases e <;> simp at h <;> rw [eval.eq_def]
+
 /-- `eval` on `.op e1 o e2` with a non-value `e1` evaluates `e1` first. -/
 theorem eval_op_of_not_isValue_left (P : RProg) (σ : SymState) (e1 e2 : RExp) (o : ROp) (h : ¬ e1.isValue) :
     eval P σ (.op e1 o e2) = replaceCont (eval P σ e1) (.op · o e2) := by
@@ -384,6 +389,17 @@ theorem eval_equiv (P : RProg) (σ : SymState) (e : RExp) (hEWF : e.wf) (hN : e.
       have h1 : nextExp (.not e1) RExp.isValue = (e', .not ∘ he) := by
         rw [nextExp]; simp_all
       rw [eval_not_of_not_isValue P σ e1 hv, eval_equiv P σ e1 (by simp_all) hN1, evalN_hole P σ _ _ _ h1,
+        evalN_hole P σ e1 _ _ hn, replaceCont_comp]
+  | .ret e1 =>
+    by_cases hv : e1.isValue
+    · obtain ⟨vl, rfl⟩ : ∃ vl, e1 = .v vl := by cases e1 <;> simp_all
+      unfold eval evalN evalBase nextExp
+      simp [RExp.isValue, RExp.asValue]
+    · have hN1 : e1.isNormalized := by simpa [RExp.normalize] using hN
+      rcases hn : nextExp e1 RExp.isValue with ⟨e', he⟩
+      have h1 : nextExp (.ret e1) RExp.isValue = (e', .ret ∘ he) := by
+        rw [nextExp]; simp_all
+      rw [eval_ret_of_not_isValue P σ e1 hv, eval_equiv P σ e1 (by simp_all) hN1, evalN_hole P σ _ _ _ h1,
         evalN_hole P σ e1 _ _ hn, replaceCont_comp]
   | .op e1 o e2 =>
     simp only [RExp.isNormalized, RExp.normalize, RExp.op.injEq, true_and, decide_eq_true_eq] at hN

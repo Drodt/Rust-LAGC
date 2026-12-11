@@ -61,7 +61,7 @@ inductive RExp where
   | refM : RExp → RExp
   -- break
   -- continue
-  -- return
+  | ret : RExp → RExp
   -- struct
   | enumerate : RExp → Nat → RExp
   | block : List RStmt → RExp → RExp
@@ -134,7 +134,7 @@ def RExp.reprPrec : RExp → Nat → Format
   | .index e1 e2, _ => (RExp.reprPrec e1 0) ++ "[" ++ RExp.reprPrec e2 0 ++ "]"
   | .enumerate e n, _ => "[" ++ RExp.reprPrec e 0 ++ "; " ++ repr n ++ "]"
   | .get i, _ => "?" ++ repr i
-
+  | .ret e, _ => "return " ++ RExp.reprPrec e 0
 end
 
 instance : Repr RExp where
@@ -172,44 +172,46 @@ def RExp.induction {motive : RExp -> Sort v}
   (index : ∀ e1 e2 : RExp, motive e1 → motive e2 → motive (RExp.index e1 e2))
   (enumerate : ∀ n : Nat, ∀ e : RExp, motive e → motive (RExp.enumerate e n))
   (get : ∀ i : CId, motive (RExp.get i))
+  (ret : ∀ e : RExp, motive e → motive (RExp.ret e))
   (e : RExp) : motive e := match e with
   | .v val => v val
   | .x y => pv y
-  | .not e' => not e' (@induction motive v pv not block op ife loop lframe panic tuple arr call refS refM assign index enumerate get e')
-  | .block s e' => block s e' (@induction motive v pv not block op ife loop lframe panic tuple arr call refS refM assign index enumerate get e')
-  | .refS e' => refS e' (@induction motive v pv not block op ife loop lframe panic tuple arr call refS refM assign index enumerate get e')
-  | .refM e' => refM e' (@induction motive v pv not block op ife loop lframe panic tuple arr call refS refM assign index enumerate get e')
+  | .not e' => not e' (@induction motive v pv not block op ife loop lframe panic tuple arr call refS refM assign index enumerate get ret e')
+  | .block s e' => block s e' (@induction motive v pv not block op ife loop lframe panic tuple arr call refS refM assign index enumerate get ret e')
+  | .refS e' => refS e' (@induction motive v pv not block op ife loop lframe panic tuple arr call refS refM assign index enumerate get ret e')
+  | .refM e' => refM e' (@induction motive v pv not block op ife loop lframe panic tuple arr call refS refM assign index enumerate get ret e')
   | .op e1 o e2 =>
       op o e1 e2
-        (@induction motive v pv not block op ife loop lframe panic tuple arr call refS refM assign index enumerate get e1)
-        (@induction motive v pv not block op ife loop lframe panic tuple arr call refS refM assign index enumerate get e2)
+        (@induction motive v pv not block op ife loop lframe panic tuple arr call refS refM assign index enumerate get ret e1)
+        (@induction motive v pv not block op ife loop lframe panic tuple arr call refS refM assign index enumerate get ret e2)
   | .ife e1 e2 e3 =>
       ife e1 e2 e3
-        (@induction motive v pv not block op ife loop lframe panic tuple arr call refS refM assign index enumerate get e1)
-        (@induction motive v pv not block op ife loop lframe panic tuple arr call refS refM assign index enumerate get e2)
-        (@induction motive v pv not block op ife loop lframe panic tuple arr call refS refM assign index enumerate get e3)
+        (@induction motive v pv not block op ife loop lframe panic tuple arr call refS refM assign index enumerate get ret e1)
+        (@induction motive v pv not block op ife loop lframe panic tuple arr call refS refM assign index enumerate get ret e2)
+        (@induction motive v pv not block op ife loop lframe panic tuple arr call refS refM assign index enumerate get ret e3)
   | .loop lbl e' =>
     loop lbl e'
-      (@induction motive v pv not block op ife loop lframe panic tuple arr call refS refM assign index enumerate get e')
+      (@induction motive v pv not block op ife loop lframe panic tuple arr call refS refM assign index enumerate get ret e')
   | .lframe lbl e' =>
     lframe lbl e'
-      (@induction motive v pv not block op ife loop lframe panic tuple arr call refS refM assign index enumerate get e')
+      (@induction motive v pv not block op ife loop lframe panic tuple arr call refS refM assign index enumerate get ret e')
   | .panic => panic
-  | .tuple vs => tuple vs fun x _ => @induction motive v pv not block op ife loop lframe panic tuple arr call refS refM assign index enumerate get x
-  | .arr vs => arr vs fun x _ => @induction motive v pv not block op ife loop lframe panic tuple arr call refS refM assign index enumerate get x
-  | .call foo es => call foo es fun x _ => @induction motive v pv not block op ife loop lframe panic tuple arr call refS refM assign index enumerate get x
+  | .tuple vs => tuple vs fun x _ => @induction motive v pv not block op ife loop lframe panic tuple arr call refS refM assign index enumerate get ret x
+  | .arr vs => arr vs fun x _ => @induction motive v pv not block op ife loop lframe panic tuple arr call refS refM assign index enumerate get ret x
+  | .call foo es => call foo es fun x _ => @induction motive v pv not block op ife loop lframe panic tuple arr call refS refM assign index enumerate get ret x
   | .assign e1 e2 =>
       assign e1 e2
-        (@induction motive v pv not block op ife loop lframe panic tuple arr call refS refM assign index enumerate get e1)
-        (@induction motive v pv not block op ife loop lframe panic tuple arr call refS refM assign index enumerate get e2)
+        (@induction motive v pv not block op ife loop lframe panic tuple arr call refS refM assign index enumerate get ret e1)
+        (@induction motive v pv not block op ife loop lframe panic tuple arr call refS refM assign index enumerate get ret e2)
   | .index e1 e2 =>
       index e1 e2
-        (@induction motive v pv not block op ife loop lframe panic tuple arr call refS refM assign index enumerate get e1)
-        (@induction motive v pv not block op ife loop lframe panic tuple arr call refS refM assign index enumerate get e2)
+        (@induction motive v pv not block op ife loop lframe panic tuple arr call refS refM assign index enumerate get ret e1)
+        (@induction motive v pv not block op ife loop lframe panic tuple arr call refS refM assign index enumerate get ret e2)
   | .enumerate e1 n =>
       enumerate n e1
-        (@induction motive v pv not block op ife loop lframe panic tuple arr call refS refM assign index enumerate get e1)
+        (@induction motive v pv not block op ife loop lframe panic tuple arr call refS refM assign index enumerate get ret e1)
   | .get i => get i
+  | .ret e => ret e (@induction motive v pv not block op ife loop lframe panic tuple arr call refS refM assign index enumerate get ret e)
 
 namespace RExp
 
@@ -280,6 +282,7 @@ def RExp.normalize (e : RExp) : RExp := match e with
 | .call foo es =>
   let es' := es.attach.map (fun ⟨e, _⟩ => e.normalize)
   .call foo es'
+| .ret e' => .ret e'.normalize
 | e => e
 end
 
@@ -313,6 +316,7 @@ def RExp.rename : RExp → RVar → RVar → RExp
 | .enumerate e' n, x, y => .enumerate (e'.rename x y) n
 | .call foo es, x, y => .call foo (es.attach.map (fun ⟨e, _⟩ => e.rename x y))
 | .get i,_,_ => .get i
+| .ret e1, x, y => .ret (e1.rename x y)
 end
 
 @[simp] def RStmt.exprs : RStmt → List RExp
@@ -348,6 +352,7 @@ mutual
 | .enumerate e' _ => e'.wf
 | .call _ es => es.attach.all (fun ⟨e, _⟩ => e.wf)
 | .get _ => true
+| .ret e => e.wf
 end
 
 /--
@@ -392,6 +397,7 @@ mutual
 | .loop lbl e => [.loop lbl e] ++ e.getLoops
 | .lframe _ e => e.getLoops
 | .call _ es => es.attach.flatMap (fun ⟨x,_⟩ => x.getLoops)
+| .ret e => e.getLoops
 end
 
 @[simp] def getLoopFromList (es : List RExp) (lbl : Label) : Option RExp :=

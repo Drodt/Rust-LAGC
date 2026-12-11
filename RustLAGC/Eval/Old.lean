@@ -129,6 +129,8 @@ def eval (P : RProg) (σ : SymState) (e : RExp) : Set ContTr := match e with
       | some vs => {([.event σ (EventMarker.invEv foo i vs) σ], ⟨ .get i ⟩) | (i : CId)}
       | none => panic! "unreachable: tuple element is neither a value nor evaluable"
   | .get i => {(SymTrace.compREvX σ i X, ⟨.x X⟩) | (X : LVar) (_ : ¬ X ∈ σ.dom)}
+  | .ret (.v vl) => {(SymTrace.retEv σ vl, ⟨.unit⟩)}
+  | .ret e => replaceCont (eval P σ e) .ret
 termination_by e
 
 private abbrev σb : SymState := SymState.empty.insert "b" (SVal.val (.b false))

@@ -182,6 +182,12 @@ def nextExp (e : RExp) (stop : RExp → Bool) : RExp × HoleExp := match e with
         (e', fun x => .call foo (es1 ++ [he x] ++ es2))
       | (_, none, _) => panic! "unreachable: some element does not satisfy `stop`"
 | .get i => (.get i, id)
+| .ret e1 =>
+  if e1.isValue
+    then (.ret e1, id)
+    else
+      let (e', he) := nextExp e1 RExp.isValue
+      (e', (.ret ·) ∘ he)
 termination_by e
 
 /--
@@ -258,6 +264,7 @@ def evalBase (P : RProg) (σ : SymState) (e : RExp) : Set ContTr := match e with
     | some vs => {([.event σ (EventMarker.invEv foo i vs) σ], ⟨.get i⟩) | (i : CId)}
     | none => panic! "unreachable"
   | .get i => {(SymTrace.compREvX σ i X, ⟨.x X⟩) | (X : LVar) (_ : ¬X ∈ σ.dom)}
+  | .ret (.v vl) => {(SymTrace.retEv σ vl, ⟨.unit⟩)}
   | _ => panic! "unreachable"
 
 def evalN (P : RProg) (σ : SymState) (e : RExp) : Set ContTr :=
