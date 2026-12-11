@@ -36,10 +36,31 @@ instance : Repr ROp where
   | .sub => "-"
   | .mul => "*"
 
+inductive RPat where
+| wild : RPat
+| v : Val → RPat
+| pv : LVar → RPat
+-- | tuple : List RPat → RPat
+| or : RPat → RPat → RPat
+deriving DecidableEq, BEq, ReflBEq, LawfulBEq
+
+def RPat.reprPrec (pat : RPat) (_ : Nat) : Std.Format := match pat with
+| .wild => "_"
+| .v vl => repr vl
+| .pv x => repr x
+| .or p1 p2 => (reprPrec p1 0) ++ " | " ++ reprPrec p2 0
+
+instance : Repr RPat where
+  reprPrec := RPat.reprPrec
+
 mutual
 inductive RStmt where
 | expr : RExp → RStmt
 | decl : RVar → RExp → RStmt
+
+structure RArm where
+  pat : RPat
+  body : RExp
 
 /--
   Type of Rust statements
@@ -54,7 +75,7 @@ inductive RExp where
   | tuple : List RExp → RExp
   | call : String → List RExp → RExp
   -- method call, skipped as it's the same as a normal call
-  -- match
+  | mtch : RExp → List RArm → RExp
   -- struct field access
   | tplField : RExp → Nat → RExp
   | index : RExp → RExp → RExp
@@ -143,6 +164,14 @@ def RExp.reprPrec : RExp → Nat → Format
     let lbl' := if lbl.startsWith "'" then lbl else "'" ++ lbl
     "continue " ++ lbl'
   | .tplField e n, p => (RExp.reprPrec e p) ++ "." ++ repr n
+  | .mtch e arms, _ =>
+    "match " ++ (RExp.reprPrec e 0) ++ " " ++ Format.bracket "{" (Format.joinSep (arms.map (RArm.reprPrec · 0)) ("," ++ Format.line)) "}"
+
+-- Match on the structure instead of using projections, so that `body` is visibly a subterm
+-- for structural recursion.
+def RArm.reprPrec : RArm → Nat → Format
+  | ⟨pat, body⟩, _ => (repr pat) ++ " => " ++ (RExp.reprPrec body 0)
+
 end
 
 instance : Repr RExp where
@@ -184,48 +213,50 @@ def RExp.induction {motive : RExp -> Sort v}
   (brk : ∀ lbl : Label, ∀ e : RExp, motive e → motive (RExp.brk lbl e))
   (cont : ∀ lbl : Label, motive (RExp.cont lbl))
   (tplField : ∀ e : RExp, ∀ n : Nat, motive e → motive (RExp.tplField e n))
+  (mtch : ∀ e : RExp, ∀ arms : List RArm, motive e → motive (RExp.mtch e arms))
   (e : RExp) : motive e := match e with
   | .v val => v val
   | .x y => pv y
-  | .not e' => not e' (@induction motive v pv not block op ife loop lframe panic tuple arr call refS refM assign index enumerate get ret brk cont tplField e')
-  | .block s e' => block s e' (@induction motive v pv not block op ife loop lframe panic tuple arr call refS refM assign index enumerate get ret brk cont tplField e')
-  | .refS e' => refS e' (@induction motive v pv not block op ife loop lframe panic tuple arr call refS refM assign index enumerate get ret brk cont tplField e')
-  | .refM e' => refM e' (@induction motive v pv not block op ife loop lframe panic tuple arr call refS refM assign index enumerate get ret brk cont tplField e')
+  | .not e' => not e' (@induction motive v pv not block op ife loop lframe panic tuple arr call refS refM assign index enumerate get ret brk cont tplField mtch e')
+  | .block s e' => block s e' (@induction motive v pv not block op ife loop lframe panic tuple arr call refS refM assign index enumerate get ret brk cont tplField mtch e')
+  | .refS e' => refS e' (@induction motive v pv not block op ife loop lframe panic tuple arr call refS refM assign index enumerate get ret brk cont tplField mtch e')
+  | .refM e' => refM e' (@induction motive v pv not block op ife loop lframe panic tuple arr call refS refM assign index enumerate get ret brk cont tplField mtch e')
   | .op e1 o e2 =>
       op o e1 e2
-        (@induction motive v pv not block op ife loop lframe panic tuple arr call refS refM assign index enumerate get ret brk cont tplField e1)
-        (@induction motive v pv not block op ife loop lframe panic tuple arr call refS refM assign index enumerate get ret brk cont tplField e2)
+        (@induction motive v pv not block op ife loop lframe panic tuple arr call refS refM assign index enumerate get ret brk cont tplField mtch e1)
+        (@induction motive v pv not block op ife loop lframe panic tuple arr call refS refM assign index enumerate get ret brk cont tplField mtch e2)
   | .ife e1 e2 e3 =>
       ife e1 e2 e3
-        (@induction motive v pv not block op ife loop lframe panic tuple arr call refS refM assign index enumerate get ret brk cont tplField e1)
-        (@induction motive v pv not block op ife loop lframe panic tuple arr call refS refM assign index enumerate get ret brk cont tplField e2)
-        (@induction motive v pv not block op ife loop lframe panic tuple arr call refS refM assign index enumerate get ret brk cont tplField e3)
+        (@induction motive v pv not block op ife loop lframe panic tuple arr call refS refM assign index enumerate get ret brk cont tplField mtch e1)
+        (@induction motive v pv not block op ife loop lframe panic tuple arr call refS refM assign index enumerate get ret brk cont tplField mtch e2)
+        (@induction motive v pv not block op ife loop lframe panic tuple arr call refS refM assign index enumerate get ret brk cont tplField mtch e3)
   | .loop lbl e' =>
     loop lbl e'
-      (@induction motive v pv not block op ife loop lframe panic tuple arr call refS refM assign index enumerate get ret brk cont tplField e')
+      (@induction motive v pv not block op ife loop lframe panic tuple arr call refS refM assign index enumerate get ret brk cont tplField mtch e')
   | .lframe lbl e' =>
     lframe lbl e'
-      (@induction motive v pv not block op ife loop lframe panic tuple arr call refS refM assign index enumerate get ret brk cont tplField e')
+      (@induction motive v pv not block op ife loop lframe panic tuple arr call refS refM assign index enumerate get ret brk cont tplField mtch e')
   | .panic => panic
-  | .tuple vs => tuple vs fun x _ => @induction motive v pv not block op ife loop lframe panic tuple arr call refS refM assign index enumerate get ret brk cont tplField x
-  | .arr vs => arr vs fun x _ => @induction motive v pv not block op ife loop lframe panic tuple arr call refS refM assign index enumerate get ret brk cont tplField x
-  | .call foo es => call foo es fun x _ => @induction motive v pv not block op ife loop lframe panic tuple arr call refS refM assign index enumerate get ret brk cont tplField x
+  | .tuple vs => tuple vs fun x _ => @induction motive v pv not block op ife loop lframe panic tuple arr call refS refM assign index enumerate get ret brk cont tplField mtch x
+  | .arr vs => arr vs fun x _ => @induction motive v pv not block op ife loop lframe panic tuple arr call refS refM assign index enumerate get ret brk cont tplField mtch x
+  | .call foo es => call foo es fun x _ => @induction motive v pv not block op ife loop lframe panic tuple arr call refS refM assign index enumerate get ret brk cont tplField mtch x
   | .assign e1 e2 =>
       assign e1 e2
-        (@induction motive v pv not block op ife loop lframe panic tuple arr call refS refM assign index enumerate get ret brk cont tplField e1)
-        (@induction motive v pv not block op ife loop lframe panic tuple arr call refS refM assign index enumerate get ret brk cont tplField e2)
+        (@induction motive v pv not block op ife loop lframe panic tuple arr call refS refM assign index enumerate get ret brk cont tplField mtch e1)
+        (@induction motive v pv not block op ife loop lframe panic tuple arr call refS refM assign index enumerate get ret brk cont tplField mtch e2)
   | .index e1 e2 =>
       index e1 e2
-        (@induction motive v pv not block op ife loop lframe panic tuple arr call refS refM assign index enumerate get ret brk cont tplField e1)
-        (@induction motive v pv not block op ife loop lframe panic tuple arr call refS refM assign index enumerate get ret brk cont tplField e2)
+        (@induction motive v pv not block op ife loop lframe panic tuple arr call refS refM assign index enumerate get ret brk cont tplField mtch e1)
+        (@induction motive v pv not block op ife loop lframe panic tuple arr call refS refM assign index enumerate get ret brk cont tplField mtch e2)
   | .enumerate e1 n =>
       enumerate n e1
-        (@induction motive v pv not block op ife loop lframe panic tuple arr call refS refM assign index enumerate get ret brk cont tplField e1)
+        (@induction motive v pv not block op ife loop lframe panic tuple arr call refS refM assign index enumerate get ret brk cont tplField mtch e1)
   | .get i => get i
-  | .ret e => ret e (@induction motive v pv not block op ife loop lframe panic tuple arr call refS refM assign index enumerate get ret brk cont tplField e)
-  | .brk lbl e => brk lbl e (@induction motive v pv not block op ife loop lframe panic tuple arr call refS refM assign index enumerate get ret brk cont tplField e)
+  | .ret e => ret e (@induction motive v pv not block op ife loop lframe panic tuple arr call refS refM assign index enumerate get ret brk cont tplField mtch e)
+  | .brk lbl e => brk lbl e (@induction motive v pv not block op ife loop lframe panic tuple arr call refS refM assign index enumerate get ret brk cont tplField mtch e)
   | .cont lbl => cont lbl
-  | .tplField e' n => tplField e' n (@induction motive v pv not block op ife loop lframe panic tuple arr call refS refM assign index enumerate get ret brk cont tplField e')
+  | .tplField e' n => tplField e' n (@induction motive v pv not block op ife loop lframe panic tuple arr call refS refM assign index enumerate get ret brk cont tplField mtch e')
+  | .mtch e' arms => mtch e' arms (@induction motive v pv not block op ife loop lframe panic tuple arr call refS refM assign index enumerate get ret brk cont tplField mtch e')
 
 namespace RExp
 
@@ -304,12 +335,16 @@ def RExp.normalize (e : RExp) : RExp := match e with
 | .ret e' => .ret e'.normalize
 | .brk lbl e' => .brk lbl e'.normalize
 | .tplField e' n => .tplField e'.normalize n
+| .mtch e arms => .mtch e.normalize arms
 | e => e
 end
 
 @[simp] def RExp.isNormalized (e : RExp) : Bool := e.normalize = e
 
 mutual
+def RArm.rename : RArm → RVar → RVar → RArm
+| ⟨pat, body⟩,x,y => ⟨pat, body.rename x y⟩
+
 def RStmt.rename : RStmt → RVar → RVar → RStmt
 | .decl x e, y, z => if x == y then .decl z e else .decl x e
 | .expr e, y, z => .expr (e.rename y z)
@@ -341,6 +376,7 @@ def RExp.rename : RExp → RVar → RVar → RExp
 | .brk lbl e, x, y => .brk lbl (e.rename x y)
 | .cont lbl,_,_ => .cont lbl
 | .tplField e n, x, y => .tplField (e.rename x y) n
+| .mtch e arms, x, y => .mtch (e.rename x y) (arms.map (RArm.rename · x y))
 end
 
 @[simp] def RStmt.exprs : RStmt → List RExp
@@ -348,6 +384,9 @@ end
 | .expr e => [e]
 
 mutual
+@[simp] def RArm.wf : RArm → Bool
+| ⟨_, body⟩ => body.wf
+
 /-- A statement is well-formed if its expression is. -/
 @[simp] def RStmt.wf : RStmt → Bool
 | .decl _ e => e.wf
@@ -380,6 +419,7 @@ mutual
 | .brk _ e => e.wf
 | .cont _ => true
 | .tplField e _ => e.wf
+| .mtch e arms => e.wf ∧ arms.attach.all (fun ⟨a, _⟩ => a.wf)
 end
 
 /--
@@ -401,6 +441,9 @@ structure RProg where
   main : RFunc
 
 mutual
+@[simp] def RArm.getLoops : RArm → List RExp
+| ⟨_, body⟩ => body.getLoops
+
 @[simp] def RStmt.getLoops : RStmt → List RExp
 | .decl _ e => e.getLoops
 | .expr e => e.getLoops
@@ -428,6 +471,7 @@ mutual
 | .brk _ e => e.getLoops
 | .cont _ => []
 | .tplField e _ => e.getLoops
+| .mtch e arms => e.getLoops ++ arms.flatMap RArm.getLoops
 end
 
 @[simp] def getLoopFromList (es : List RExp) (lbl : Label) : Option RExp :=

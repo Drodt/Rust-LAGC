@@ -201,6 +201,12 @@ def nextExp (e : RExp) (stop : RExp → Bool) : RExp × HoleExp := match e with
     else
       let (e', he) := nextExp e1 RExp.isValue
       (e', (.tplField · n) ∘ he)
+| .mtch e1 arms =>
+  if e1.isValue
+    then (.mtch e1 arms, id)
+    else
+      let (e', he) := nextExp e1 RExp.isValue
+      (e', (.mtch · arms) ∘ he)
 termination_by e
 
 /--
@@ -223,6 +229,12 @@ theorem nextExp_sizeOf (e : RExp) (stop : RExp → Bool) :
          have := List.all_eq_true.mp hall x hx
          cases x <;> simp_all [RExp.isValue]
        simp_all)
+
+@[simp] def patMatch : RPat → SymState → Val → Option SymState
+| .wild, σ, _ => some σ
+| .v vl, σ, v => if vl == v then some σ else none
+| .pv x, σ, v => σ.updateVar x (.val v)
+| .or p1 p2, σ, v => (patMatch p1 σ v).or (patMatch p2 σ v)
 
 /--
   Base step of `evalN`: evaluates an expression whose evaluation does not need to descend into a
@@ -292,6 +304,10 @@ def evalBase (P : RProg) (σ : SymState) (e : RExp) : Set ContTr := match e with
         {(singleton σ, ⟨.v (vs.get f)⟩)}
       else panic! "malformed expression"
   | .tplField (.v _) _ => panic! "malformed expression"
+  | .mtch (.v vl) (⟨pat, e⟩ :: arms) =>
+     match patMatch pat σ vl with
+     | some σ' => {([.state σ, .state σ'], ⟨e⟩)}
+     | none => {(singleton σ, ⟨.mtch (.v vl) arms⟩)}
   | _ => panic! "unreachable"
 
 def evalN (P : RProg) (σ : SymState) (e : RExp) : Set ContTr :=

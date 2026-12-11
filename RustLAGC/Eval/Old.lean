@@ -146,6 +146,11 @@ def eval (P : RProg) (σ : SymState) (e : RExp) : Set ContTr := match e with
       else panic! "malformed expression"
   | .tplField (.v _) _ => panic! "malformed expression"
   | .tplField e n => replaceCont (eval P σ e) (.tplField · n)
+  | .mtch (.v vl) (⟨pat, e⟩ :: arms) =>
+     match patMatch pat σ vl with
+     | some σ' => {([.state σ, .state σ'], ⟨e⟩)}
+     | none => {(singleton σ, ⟨.mtch (.v vl) arms⟩)}
+  | .mtch e arms => replaceCont (eval P σ e) (.mtch · arms)
   | _ => panic! "unreachable"
 termination_by e
 

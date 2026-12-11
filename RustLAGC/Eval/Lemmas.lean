@@ -198,6 +198,10 @@ theorem eval_tplField_of_not_isValue (P : RProg) (σ : SymState) (e : RExp) (n :
     eval P σ (.tplField e n) = replaceCont (eval P σ e) (.tplField · n) := by
   cases e <;> simp at h <;> rw [eval.eq_def]
 
+theorem eval_mtch_of_not_isValue (P : RProg) (σ : SymState) (e : RExp) (arms : List RArm) (h : ¬ e.isValue) :
+    eval P σ (.mtch e arms) = replaceCont (eval P σ e) (.mtch · arms) := by
+  cases e <;> simp at h <;> rw [eval.eq_def]
+
 theorem eval_brk_of_not_isValue (P : RProg) (σ : SymState) (lbl : Label) (e : RExp) (h : ¬ e.isValue) :
     eval P σ (.brk lbl e) = replaceCont (eval P σ e) (.brk lbl ·) := by
   cases e <;> simp at h <;> rw [eval.eq_def]
@@ -423,6 +427,25 @@ theorem eval_equiv (P : RProg) (σ : SymState) (e : RExp) (hEWF : e.wf) (hN : e.
       have h1 : nextExp (.tplField e1 n) RExp.isValue = (e', (.tplField · n) ∘ he) := by
         rw [nextExp]; simp_all
       rw [eval_tplField_of_not_isValue P σ e1 n hv, eval_equiv P σ e1 (by simp_all) hN1, evalN_hole P σ _ _ _ h1,
+        evalN_hole P σ e1 _ _ hn, replaceCont_comp]
+  | .mtch e1 arms =>
+    by_cases hv : e1.isValue
+    · obtain ⟨vl, rfl⟩ : ∃ vl, e1 = .v vl := by cases e1 <;> simp_all
+      unfold eval evalN evalBase nextExp
+      cases arms with
+      | nil =>
+        -- `eval` evaluates the value (no step), `evalBase` panics: both empty
+        simp; rw [eval.eq_def]; simp only [replaceCont, Set.image_empty]; rfl
+      | cons arm arms =>
+        obtain ⟨pat, b⟩ := arm
+        simp
+        generalize patMatch pat σ vl = r
+        cases r <;> rfl
+    · have hN1 : e1.isNormalized := by simpa [RExp.isNormalized, RExp.normalize] using hN
+      rcases hn : nextExp e1 RExp.isValue with ⟨e', he⟩
+      have h1 : nextExp (.mtch e1 arms) RExp.isValue = (e', (.mtch · arms) ∘ he) := by
+        rw [nextExp]; simp_all
+      rw [eval_mtch_of_not_isValue P σ e1 arms hv, eval_equiv P σ e1 (by simp_all) hN1, evalN_hole P σ _ _ _ h1,
         evalN_hole P σ e1 _ _ hn, replaceCont_comp]
   | .brk lbl e1 =>
     by_cases hv : e1.isValue
