@@ -56,7 +56,7 @@ def eval (P : RProg) (σ : SymState) (e : RExp) : Set ContTr := match e with
         then {(singleton σ, ⟨ .v (.z (n1 + n2)) ⟩ )}
         else {(singleton σ, ⟨ .panic ⟩ )}
   | .op (.v (.z _)) ROp.add (.v _) => panic! "cannot add number and other value"
-  | .op (.v _) ROp.add (.v _) => panic! "cannot only add numbers"
+  | .op (.v _) ROp.add (.v _) => panic! "can only add numbers"
   | .op (.v v1) ROp.add e2 => replaceCont (eval P σ e2) (.op (.v v1) ROp.add ·)
   | .op e1 ROp.add e2 => replaceCont (eval P σ e1) (.op · ROp.add e2)
   -- subtraction
@@ -65,7 +65,7 @@ def eval (P : RProg) (σ : SymState) (e : RExp) : Set ContTr := match e with
         then {(singleton σ, ⟨ .v (.z (n1 - n2)) ⟩ )}
         else {(singleton σ, ⟨ .panic ⟩ )}
   | .op (.v (.z _)) ROp.sub (.v _) => panic! "cannot subtract number and other value"
-  | .op (.v _) ROp.sub (.v _) => panic! "cannot only subtract numbers"
+  | .op (.v _) ROp.sub (.v _) => panic! "can only subtract numbers"
   | .op (.v v1) ROp.sub e2 => replaceCont (eval P σ e2) (.op (.v v1) ROp.sub ·)
   | .op e1 ROp.sub e2 => replaceCont (eval P σ e1) (.op · ROp.sub e2)
   -- multiplication
@@ -74,9 +74,16 @@ def eval (P : RProg) (σ : SymState) (e : RExp) : Set ContTr := match e with
         then {(singleton σ, ⟨ .v (.z (n1 * n2)) ⟩ )}
         else {(singleton σ, ⟨ .panic ⟩ )}
   | .op (.v (.z _)) ROp.mul (.v _) => panic! "cannot multiply number and other value"
-  | .op (.v _) ROp.mul (.v _) => panic! "cannot only multiply numbers"
+  | .op (.v _) ROp.mul (.v _) => panic! "can only multiply numbers"
   | .op (.v v1) ROp.mul e2 => replaceCont (eval P σ e2) (.op (.v v1) ROp.mul ·)
   | .op e1 ROp.mul e2 => replaceCont (eval P σ e1) (.op · ROp.mul e2)
+  -- less-or-equal
+  | .op (.v (.z n1)) ROp.le (.v (.z n2)) =>
+      {(singleton σ, ⟨ .v (.b (n1 ≤ n2)) ⟩ )}
+  | .op (.v (.z _)) ROp.le (.v _) => panic! "cannot compare number and other value"
+  | .op (.v _) ROp.le (.v _) => panic! "can only compare numbers"
+  | .op (.v v1) ROp.le e2 => replaceCont (eval P σ e2) (.op (.v v1) ROp.le ·)
+  | .op e1 ROp.le e2 => replaceCont (eval P σ e1) (.op · ROp.le e2)
   -- if then else
   | .ife (.v (.b true)) e2 _ => {(singleton σ, ⟨ e2 ⟩ )}
   | .ife (.v (.b false)) _ e3 => {(singleton σ, ⟨ e3 ⟩ )}

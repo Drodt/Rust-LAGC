@@ -70,6 +70,7 @@ deriving instance BEq for EventMarker
 -- Def. 2.4.
 inductive TraceElem where
 | state : SymState → TraceElem
+-- represent σ ↷ ev ↷ σ' (the second is σ')
 | event : SymState → EventMarker → SymState → TraceElem
 
 deriving instance BEq for _root_.TraceElem
@@ -78,7 +79,7 @@ deriving instance Inhabited for _root_.TraceElem
 instance : Repr _root_.TraceElem where
   reprPrec te _ := match te with
   | .state σ => repr σ
-  | .event σ1 ev σ2 => repr σ1 ++ " ↷ " ++ repr ev ++ repr σ2
+  | .event σ1 ev σ2 => repr σ1 ++ " ↷ " ++ repr ev ++ " ↷ " ++ repr σ2
 
 @[simp] def TraceElem.isState : _root_.TraceElem -> Bool
 | TraceElem.state _ => true
@@ -137,9 +138,9 @@ inductive varSym : Prop
 inductive evSym  : Prop
 inductive exten  : Prop
 
--- Example 2.3
-def σ₀: SymState := ⟨[("X", sym), ("y", val (Val.b false))].toAssocList, by decide⟩
-#check [TraceElem.event (σ₀.updateVar "y" (val (Val.b true))) ⟨"ev₀", [EvPar.var "X"]⟩ σ₀]
+-- Example 2.5
+private def σ0: SymState := ⟨[("X", sym), ("y", val (Val.b false))].toAssocList, by decide⟩
+#check [TraceElem.event σ0 ⟨"ev₀", [EvPar.var "X"]⟩ (σ0.updateVar "y" (val (Val.b true)))]
 
 -- Other examples
 -- Empty trace
@@ -188,8 +189,8 @@ theorem applyOnState_noDups (ρ : ConcrMap) (σ : SymState) :
   ⟨(ρ.toState.toList ++ (σ.toList.filter (fun (x, _) => ¬ρ.contains x))).toAssocList,
     applyOnState_noDups ρ σ⟩
 
-def ρ₀ : ConcrMap := ⟨[("X", Val.z 3)].toAssocList, by decide⟩
-#eval applyOnState ρ₀ σ₀
+private def ρ0 : ConcrMap := ⟨[("X", Val.z 3)].toAssocList, by decide⟩
+#eval applyOnState ρ0 σ0
 
 -- Def. 2.8.
 @[simp] def applyOnEvent (ρ : ConcrMap) (ev : EventMarker) : EventMarker :=
@@ -294,3 +295,10 @@ end SymTrace
 
 @[simp] def ConcrMap.isForTr (ρ : ConcrMap) (τ : SymTrace) : Bool :=
   τ.states.all ρ.isFor
+
+-- Example 2.9
+private abbrev τ0 : SymTrace := [.event σ0 ⟨"ev0", [.var "X"]⟩ (σ0.updateVar "y" (val (Val.b true)))]
+#eval τ0
+example : ¬τ0.isConcrete := by decide
+private def ρ0 : ConcrMap := ⟨[("X", Val.z 3)].toAssocList, by decide⟩
+#eval ConcrMap.applyOnTrace ρ0 τ0

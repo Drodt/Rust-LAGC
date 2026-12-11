@@ -63,8 +63,10 @@ theorem splitExprList_some {es : List RExp} {p : RExp → Bool} (h : ¬ es.all p
     simp [h']
   | case3 => simp
 
+-- Sec. 3.1.1
 abbrev HoleExp := RExp → RExp
 
+-- Sec 3.1.1 and App. A
 def nextExp (e : RExp) (stop : RExp → Bool) : RExp × HoleExp := match e with
 | .v vl => (.v vl, id)
 | .x y => (.x y, id)
@@ -230,6 +232,7 @@ theorem nextExp_sizeOf (e : RExp) (stop : RExp → Bool) :
          cases x <;> simp_all [RExp.isValue]
        simp_all)
 
+-- Sec. 3.1.6
 @[simp] def patMatch : RPat → SymState → Val → Option SymState
 | .wild, σ, _ => some σ
 | .v vl, σ, v => if vl == v then some σ else none
@@ -241,62 +244,88 @@ theorem nextExp_sizeOf (e : RExp) (stop : RExp → Bool) :
   subexpression first (a redex), i.e. one for which `nextExp` returns the expression itself.
 -/
 def evalBase (P : RProg) (σ : SymState) (e : RExp) : Set ContTr := match e with
+  -- (4)
   | .v _ => ∅
+  -- (5)
   | .x y => {(singleton σ, ⟨ .v (σ.find! y).asVal! ⟩)}
+  -- (7)
   | .not (.v (.b true)) => {(singleton σ, ⟨ .v (.b false) ⟩ )}
   | .not (.v (.b false)) => {(singleton σ, ⟨ .v (.b true) ⟩ )}
   | .not (.v _) => panic! "only boolean values are allowed"
+  -- (40)
   | .block [] (.v vl) => {(singleton σ, ⟨.v vl⟩)}
+  -- (37, 38) combined
   | .block (.decl x (.v vl) :: s) e2 =>
     {([TraceElem.state σ, TraceElem.state (σ.insert x' (.val vl))], ⟨(RExp.block s e2).rename x x'⟩) | (x' : RVar) (_ : ¬(x' ∈ σ.dom))}
+  -- new to handle loops more easily
   | .block (.expr (.brk lbl e1) :: s) e2 => {(singleton σ, ⟨.brk lbl e1⟩)}
   | .block (.expr (.cont lbl) :: s) e2 => {(singleton σ, ⟨.cont lbl⟩)}
+  -- (39)
   | .block (.expr (.v _) :: s) e2 => {(singleton σ, ⟨.block s e2⟩)}
+  -- (14)
   | .refS (.x y) => {(singleton σ, ⟨ .v (.refS (Place.pV y) b) ⟩) | (b : BId) (_ : σ.containsBId b = false)}
+  -- (15)
   | .refM (.x y) => {(singleton σ, ⟨ .v (.refM (Place.pV y) b) ⟩) | (b : BId) (_ : σ.containsBId b = false)}
+  -- (12)
   | .op (.v (.z n1)) ROp.add (.v (.z n2)) =>
     if n1 + n2 ≤ 255
       then {(singleton σ, ⟨ .v (.z (n1 + n2)) ⟩ )}
       else {(singleton σ, ⟨ .panic ⟩ )}
   | .op (.v (.z _)) ROp.add (.v _) => panic! "cannot add number and other value"
-  | .op (.v _) ROp.add _ => panic! "cannot only add numbers"
+  | .op (.v _) ROp.add _ => panic! "can only add numbers"
   | .op (.v (.z n1)) ROp.sub (.v (.z n2)) =>
     if n1 - n2 ≥ 0
       then {(singleton σ, ⟨ .v (.z (n1 - n2)) ⟩ )}
       else {(singleton σ, ⟨ .panic ⟩ )}
   | .op (.v (.z _)) ROp.sub (.v _) => panic! "cannot subtract number and other value"
-  | .op (.v _) ROp.sub _ => panic! "cannot only subtract numbers"
+  | .op (.v _) ROp.sub _ => panic! "can only subtract numbers"
   | .op (.v (.z n1)) ROp.mul (.v (.z n2)) =>
     if n1 * n2 ≤ 255
       then {(singleton σ, ⟨ .v (.z (n1 * n2)) ⟩ )}
       else {(singleton σ, ⟨ .panic ⟩ )}
   | .op (.v (.z _)) ROp.mul (.v _) => panic! "cannot multiply number and other value"
-  | .op (.v _) ROp.mul _ => panic! "cannot only multiply numbers"
-  -- if then else
+  | .op (.v _) ROp.mul _ => panic! "can only multiply numbers"
+  | .op (.v (.z n1)) ROp.le (.v (.z n2)) =>
+    {(singleton σ, ⟨ .v (.b (n1 ≤ n2)) ⟩ )}
+  | .op (.v (.z _)) ROp.le (.v _) => panic! "cannot compare number and other value"
+  | .op (.v _) ROp.le _ => panic! "can only compare numbers"
+  -- (30)
   | .ife (.v (.b true)) e2 _ => {(singleton σ, ⟨ e2 ⟩ )}
   | .ife (.v (.b false)) _ e3 => {(singleton σ, ⟨ e3 ⟩ )}
   | .ife (.v _) _ _ => panic! "expected boolean condition"
+  -- (19)
   | .assign (.x y) (.v vl) => {([TraceElem.state σ, TraceElem.state (σ.insert y (.val vl))], ⟨ .unit ⟩)}
+  -- (42)
   | .loop lbl body => {(singleton σ, ⟨.lframe lbl body⟩)}
+  -- (45)
   | .lframe lbl (.v _) => {(singleton σ, ⟨(P.getLoop lbl).get!⟩)}
+  -- (43), slightly altered (see blocks)
   | .lframe lbl (.brk lbl' (.v vl)) =>
       if lbl == lbl'
         then {(singleton σ, ⟨.v vl⟩)}
         else {(singleton σ, ⟨.brk lbl' (.v vl)⟩)}
+  -- (44), slightly altered (see blocks)
   | .lframe lbl (.cont lbl') => {(singleton σ, ⟨(P.getLoop lbl').get!⟩)}
+  -- (41)
   | .panic => {([.event σ EventMarker.panicEv σ], ⟨ .v (.tuple []) ⟩)}
+  -- (29)
   | .index (.v (.arr vs)) (.v (.z i)) =>
     if hi : i ≥ 0 ∧ vs.length > i
       then
         let f : Fin vs.length := ⟨i.toNat, by omega⟩
         {(singleton σ, ⟨.v (vs.get f)⟩)}
       else {(singleton σ, ⟨.panic⟩)}
+  -- (27)
   | .enumerate (.v vl) n => {(singleton σ, ⟨.v (.arr (List.replicate n vl))⟩)}
+  -- (32)
   | .call foo es => match es.mapM RExp.asValue with
     | some vs => {([.event σ (EventMarker.invEv foo i vs) σ], ⟨.get i⟩) | (i : CId)}
     | none => panic! "unreachable"
+  -- (36)
   | .get i => {(SymTrace.compREvX σ i X, ⟨.x X⟩) | (X : LVar) (_ : ¬X ∈ σ.dom)}
+  -- (35)
   | .ret (.v vl) => {(SymTrace.retEv σ vl, ⟨.unit⟩)}
+  -- (28) for tuples
   | .tplField (.v (.tuple vs)) n =>
     if hn : vs.length > n
       then
@@ -304,12 +333,14 @@ def evalBase (P : RProg) (σ : SymState) (e : RExp) : Set ContTr := match e with
         {(singleton σ, ⟨.v (vs.get f)⟩)}
       else panic! "malformed expression"
   | .tplField (.v _) _ => panic! "malformed expression"
+  -- (31)
   | .mtch (.v vl) (⟨pat, e⟩ :: arms) =>
      match patMatch pat σ vl with
      | some σ' => {([.state σ, .state σ'], ⟨e⟩)}
      | none => {(singleton σ, ⟨.mtch (.v vl) arms⟩)}
   | _ => panic! "unreachable"
 
+-- (6)
 def evalN (P : RProg) (σ : SymState) (e : RExp) : Set ContTr :=
   match h : nextExp e RExp.isValue with
   | (e', he) =>
@@ -351,6 +382,41 @@ private abbrev σb : SymState := SymState.empty.insert "b" (SVal.val (.b false))
 
 private abbrev P0 : RProg := RProg.prog [] (RFunc.func "main" [] (.panic))
 
+-- Example 3.1; TODO: add `set_all`
+private abbrev P1 : RProg :=
+  RProg.prog
+    [RFunc.func "fac" ["n"]
+      (.block
+        [.expr
+          (.ret
+            (.ife
+              (.op (.x "n") .le (.v (.z 1)))
+              (.v (.z 1))
+              (.block
+                [
+                  .decl "left" (.x "n"),
+                  .decl "right" (.call "fac" [.op (.x "n") .sub (.v (.z 1))])
+                ]
+                (.op (.x "left") .mul (.x "right"))
+              )
+            )
+          )
+        ]
+        .unit
+      )
+    ]
+    (RFunc.func "main" []
+      (.block
+        [
+          .decl "b" (.v (.b false)),
+          .decl "c" (.not (.x "b")),
+          .decl "f" (.call "fac" [.v (.z 4)]),
+          .expr (.ret .unit)
+        ]
+        .unit
+      )
+    )
+
 -- Example 3.2
 example : evalN P0 σb (.x "b") = {(singleton σb, ⟨ .v (.b false) ⟩)} := by
   rw [evalN]; simp [nextExp]; rfl
@@ -378,5 +444,79 @@ example : evalN P0 σb (.assign (.x "c") (.not (.v (.b false))))
 example : evalN P0 σb (.assign (.x "c") (.v (.b true)))
     = {([TraceElem.state σb, TraceElem.state (σb.insert "c" (.val (.b true)))], ⟨ RExp.unit ⟩)} := by
   rw [evalN]; simp [nextExp, evalBase, RExp.isValue, RExp.asValue, RExp.isAssignVal, RExp.isPlace]
+
+-- Example 3.5
+private abbrev σ3 := SymState.empty.insert "n" (SVal.val (.z 4))
+example : evalN P1 σ3 (.ife (.op (.x "n") .le (.v (.z 1)))
+              (.v (.z 1))
+              (.block
+                [
+                  .decl "left" (.x "n"),
+                  .decl "right" (.call "fac" [.op (.x "n") .sub (.v (.z 1))])
+                ]
+                (.op (.x "left") .mul (.x "right"))
+              )
+            ) = {(singleton σ3, ⟨.ife
+              (.op (.v (.z 4)) .le (.v (.z 1)))
+              (.v (.z 1))
+              (.block
+                [
+                  .decl "left" (.x "n"),
+                  .decl "right" (.call "fac" [.op (.x "n") .sub (.v (.z 1))])
+                ]
+                (.op (.x "left") .mul (.x "right"))
+              )
+            ⟩)} := by
+  rw [evalN]; simp [nextExp, RExp.isValue, RExp.asValue]
+  rw [evalN]; simp [nextExp, evalBase, SVal.asVal!, SVal.asVal]
+example : evalN P1 σ3 (.ife (.op (.v (.z 4)) .le (.v (.z 1)))
+              (.v (.z 1))
+              (.block
+                [
+                  .decl "left" (.x "n"),
+                  .decl "right" (.call "fac" [.op (.x "n") .sub (.v (.z 1))])
+                ]
+                (.op (.x "left") .mul (.x "right"))
+              )
+            ) = {(singleton σ3, ⟨.ife
+              (.v (.b false))
+              (.v (.z 1))
+              (.block
+                [
+                  .decl "left" (.x "n"),
+                  .decl "right" (.call "fac" [.op (.x "n") .sub (.v (.z 1))])
+                ]
+                (.op (.x "left") .mul (.x "right"))
+              )
+            ⟩)} := by
+  rw [evalN]; simp [nextExp, RExp.isValue, RExp.asValue]
+  rw [evalN]; simp [nextExp, evalBase]
+example : evalN P1 σ3 (.ife (.v (.b false))
+              (.v (.z 1))
+              (.block
+                [
+                  .decl "left" (.x "n"),
+                  .decl "right" (.call "fac" [.op (.x "n") .sub (.v (.z 1))])
+                ]
+                (.op (.x "left") .mul (.x "right"))
+              )
+            ) = {(singleton σ3, ⟨
+              .block
+                [
+                  .decl "left" (.x "n"),
+                  .decl "right" (.call "fac" [.op (.x "n") .sub (.v (.z 1))])
+                ]
+                (.op (.x "left") .mul (.x "right"))
+            ⟩)} := by
+  rw [evalN]; simp [nextExp, RExp.isValue, RExp.asValue]
+  rw [evalBase]
+
+-- Example 3.6: TODO
+
+-- Example 3.7: TODO
+
+-- Example 3.8: TODO
+
+-- Example 3.9: TODO
 
 end Examples

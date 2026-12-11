@@ -24,9 +24,10 @@ deriving instance BEq, DecidableEq, ReflBEq, LawfulBEq, Repr for CId
   Enum of allowed operations in Rust
 -/
 inductive ROp where
-  | add
-  | sub
-  | mul
+| add
+| sub
+| mul
+| le
 -- Expand on demand
   deriving DecidableEq
 
@@ -35,6 +36,7 @@ instance : Repr ROp where
   | .add => "+"
   | .sub => "-"
   | .mul => "*"
+  | .le => "<="
 
 inductive RPat where
 | wild : RPat
@@ -104,6 +106,7 @@ def ROp.prec : ROp → Nat
   | .add => 65
   | .sub => 65
   | .mul => 70
+  | .le => 60
 
 open Std in
 
