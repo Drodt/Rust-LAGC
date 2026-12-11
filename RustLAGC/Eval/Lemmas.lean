@@ -6,11 +6,12 @@ theorem next_wf (e e' : RExp) (stop : RExp → Bool) (he : HoleExp) (res : nextE
   he e' = e := by
   fun_induction nextExp e stop generalizing e' he with
   -- `tuple`/`arr`: the unreachable `panic!` branch contradicts `splitExprList_some`
-  | case29 _ _ hall _ _ hs | case32 _ _ hall _ _ hs =>
+  | case29 _ _ hall _ _ hs | case32 _ _ hall _ _ hs | case40 _ _ _ hall _ _ hs =>
     obtain ⟨_, _, _, hs'⟩ := splitExprList_some hall
     simp [hs'] at hs
   -- `tuple`/`arr`: recursing into the split-off element
-  | case28 _ _ _ _ _ _ hs _ _ _ hn ih | case31 _ _ _ _ _ _ hs _ _ _ hn ih =>
+  | case28 _ _ _ _ _ _ hs _ _ _ hn ih | case31 _ _ _ _ _ _ hs _ _ _ hn ih
+  | case39 _ _ _ _ _ _ _ hs _ _ _ hn ih =>
     obtain ⟨rfl, rfl⟩ := Prod.mk.inj res
     simp [ih _ _ hn, ← splitExprList_eq hs]
   -- all other cases: either the identity hole, or a single recursive call
@@ -38,6 +39,11 @@ theorem nextExp_self_hole (e : RExp) (stop : RExp → Bool) (h : (nextExp e stop
     | (have h1 := nextExp_fst_size ‹nextExp _ _ = _›; have h2 := List.sizeOf_lt_of_mem ‹_ ∈ _›
        simp at h1; omega)
     | (obtain ⟨_, _, _, h'⟩ := splitExprList_some (by simpa using ‹∃ x, x ∈ _ ∧ _›); simp_all)
+    | (obtain ⟨x, hx, hv⟩ := ‹∃ x, x ∈ _ ∧ _›
+       obtain ⟨_, _, _, h'⟩ := splitExprList_some (p := RExp.isValue) fun hall => by
+         have := List.all_eq_true.mp hall x hx
+         cases x <;> simp_all [RExp.isValue]
+       simp_all)
 
 /-- `replaceCont` with the identity changes nothing. -/
 @[simp] theorem replaceCont_id (T : Set ContTr) : replaceCont T id = T := by
@@ -218,6 +224,11 @@ theorem eval_arr_split (σ : SymState) (es pre post : List RExp) (e : RExp)
     eval P σ (.arr es) = replaceCont (eval P σ e) (fun x => .arr (pre ++ [x] ++ post)) := by
   rw [eval.eq_def]; simp only; split <;> simp_all
 
+theorem eval_call_split (σ : SymState) (foo : String) (es pre post : List RExp) (e : RExp)
+    (h : splitExprList es RExp.isValue = (pre, some e, post)) :
+    eval P σ (.call foo es) = replaceCont (eval P σ e) (fun x => .call foo (pre ++ [x] ++ post)) := by
+  rw [eval.eq_def]; simp only; split <;> simp_all
+
 theorem nextExp_stop_irrel (e : RExp) (stop stop' : RExp → Bool)
     (h1 : ∀ es, e ≠ .tuple es) (h2 : ∀ es, e ≠ .arr es) (h3 : ∀ e1 e2, e ≠ .index e1 e2) : nextExp e stop = nextExp e stop' := by
   cases e with
@@ -253,6 +264,24 @@ theorem nextExp_arr_split (es pre post : List RExp) (e : RExp) (stop : RExp → 
   rw [nextExp, if_neg hall]
   split <;> rename_i heq <;> rw [h] at heq <;> cases heq
   rfl
+
+theorem nextExp_call_split (foo : String) (es pre post : List RExp) (e : RExp) (stop : RExp → Bool)
+    (h : splitExprList es RExp.isValue = (pre, some e, post)) :
+    nextExp (.call foo es) stop
+      = ((nextExp e RExp.isValue).1, fun x => .call foo (pre ++ [(nextExp e RExp.isValue).2 x] ++ post)) := by
+  have hall : ¬ es.all RExp.isValue := by
+    simp only [List.all_eq_true, not_forall]
+    exact ⟨e, splitExprList_mem h, by have := splitExprList_stop h; simpa using this⟩
+  rw [nextExp, if_neg hall]
+  split <;> rename_i heq <;> rw [h] at heq <;> cases heq
+  rfl
+
+theorem call_isNormalized {foo : String} {es : List RExp} (h : (RExp.call foo es).isNormalized) :
+    ∀ e ∈ es, e.isNormalized := by
+  simp only [RExp.isNormalized, decide_eq_true_eq] at *
+  rw [RExp.normalize] at h
+  simp only [List.attach_map_val (f := RExp.normalize), RExp.call.injEq, true_and] at h
+  exact map_normalize_eq_self h
 
 theorem tuple_isNormalized {es : List RExp} (h : (RExp.tuple es).isNormalized) :
     (∀ e ∈ es, e.isNormalized) ∧ ¬ es.all RExp.isValue := by
@@ -300,7 +329,7 @@ theorem RExp.isPlaceExp_eq_isPlace (e : RExp) : e.isPlaceExp = e.isPlace := by
 theorem nextExp_idem (e : RExp) (stop : RExp → Bool) (hs : stop = RExp.isValue) (hwf : e.wf) :
     (nextExp (nextExp e stop).1 RExp.isValue).1 = (nextExp e stop).1 := by
   fun_induction nextExp e stop with
-  | case29 _ _ hall _ _ hs' | case32 _ _ hall _ _ hs' =>
+  | case29 _ _ hall _ _ hs' | case32 _ _ hall _ _ hs' | case40 _ _ _ hall _ _ hs' =>
     obtain ⟨_, _, _, h'⟩ := splitExprList_some hall
     simp [h'] at hs'
   | _ =>
@@ -461,6 +490,27 @@ theorem eval_equiv (P : RProg) (σ : SymState) (e : RExp) (hEWF : e.wf) (hN : e.
     rw [eval_arr_split σ es pre post e1 hs, eval_equiv P σ e1 (by simp_all) (hNs e1 hmem),
       evalN_hole P σ _ _ _ h1, evalN_hole P σ e1 _ _ hn, replaceCont_comp]
     rfl
+  | .call foo es =>
+    have hNs := call_isNormalized hN
+    by_cases hall : es.all RExp.isValue
+    · rw [evalN_of_nextExp_self P σ _ id (by rw [nextExp]; simp [hall]), eval.eq_def, evalBase.eq_def]
+      simp only
+      split
+      · -- `splitExprList` cannot find a non-value when all arguments are values
+        rename_i h
+        have h1 := List.all_eq_true.mp hall _ (splitExprList_mem h)
+        have h2 := splitExprList_stop h
+        rw [h1] at h2
+        cases h2
+      · rfl
+    · obtain ⟨pre, e1, post, hs⟩ := splitExprList_some hall
+      have hmem : e1 ∈ es := splitExprList_mem hs
+      rcases hn : nextExp e1 RExp.isValue with ⟨e', he⟩
+      have h1 : nextExp (.call foo es) RExp.isValue = (e', fun x => .call foo (pre ++ [he x] ++ post)) := by
+        rw [nextExp_call_split foo es pre post e1 _ hs, hn]
+      rw [eval_call_split σ foo es pre post e1 hs, eval_equiv P σ e1 (by simp_all) (hNs e1 hmem),
+        evalN_hole P σ _ _ _ h1, evalN_hole P σ e1 _ _ hn, replaceCont_comp]
+      rfl
   | .refS e1 =>
     by_cases hp : e1.isPlace
     · obtain ⟨y, rfl⟩ : ∃ y, e1 = .x y := by cases e1 <;> simp_all [RExp.isPlace]
@@ -537,4 +587,6 @@ theorem eval_equiv (P : RProg) (σ : SymState) (e : RExp) (hEWF : e.wf) (hN : e.
         rw [nextExp]; simp_all
       rw [eval_enumerate_of_not_isValue P σ e1 n hv, eval_equiv P σ e1 (by simp_all) hN1,
         evalN_hole P σ _ _ _ h1, evalN_hole P σ e1 _ _ hn, replaceCont_comp]
+  | .get i =>
+    rw [evalN_of_nextExp_self P σ _ id (by rw [nextExp]), eval.eq_def, evalBase.eq_def]
 termination_by e

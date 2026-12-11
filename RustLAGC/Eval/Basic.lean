@@ -172,6 +172,16 @@ def nextExp (e : RExp) (stop : RExp → Bool) : RExp × HoleExp := match e with
     else
       let (e', he) := nextExp e1 RExp.isValue
       (e', (.enumerate · n) ∘ he)
+| .call foo es =>
+  if es.all RExp.isValue
+    then (.call foo es, id)
+    else match h : splitExprList es RExp.isValue with
+      | (es1, some e1, es2) =>
+        have : e1 ∈ es := splitExprList_mem h
+        let (e', he) := nextExp e1 RExp.isValue
+        (e', fun x => .call foo (es1 ++ [he x] ++ es2))
+      | (_, none, _) => panic! "unreachable: some element does not satisfy `stop`"
+| .get i => (.get i, id)
 termination_by e
 
 /--
@@ -276,6 +286,14 @@ def eval (P : RProg) (σ : SymState) (e : RExp) : Set ContTr := match e with
   | .index e1 e2 => replaceCont (eval P σ e1) (.index · e2)
   | .enumerate (.v vl) n => {(singleton σ, ⟨.v (.arr (List.replicate n vl))⟩)}
   | .enumerate e1 n => replaceCont (eval P σ e1) (.enumerate · n)
+  | .call foo es => match h : splitExprList es RExp.isValue with
+    | (pre, some e', post) =>
+      have : e' ∈ es := splitExprList_mem h
+      replaceCont (eval P σ e') (fun x => .call foo (pre ++ [x] ++ post))
+    | (_, none, _) => match es.mapM RExp.asValue with
+      | some vs => {([.event σ (EventMarker.invEv foo i vs) σ], ⟨ .get i ⟩) | (i : CId)}
+      | none => panic! "unreachable: tuple element is neither a value nor evaluable"
+  | .get i => {(SymTrace.compREvX σ i X, ⟨.x X⟩) | (X : LVar) (_ : ¬ X ∈ σ.dom)}
 termination_by e
 
 /--
@@ -291,6 +309,12 @@ theorem nextExp_sizeOf (e : RExp) (stop : RExp → Bool) :
     | (have := List.sizeOf_lt_of_mem ‹_ ∈ _›; omega)
     | (exfalso
        obtain ⟨_, _, _, h'⟩ := splitExprList_some (by simpa using ‹∃ x, x ∈ _ ∧ _›)
+       simp_all)
+    | (exfalso -- `call`: `simp_all` unfolded `isValue` in the hypothesis
+       obtain ⟨x, hx, hv⟩ := ‹∃ x, x ∈ _ ∧ _›
+       obtain ⟨_, _, _, h'⟩ := splitExprList_some (p := RExp.isValue) fun hall => by
+         have := List.all_eq_true.mp hall x hx
+         cases x <;> simp_all [RExp.isValue]
        simp_all)
 
 /--
@@ -342,6 +366,10 @@ def evalBase (P : RProg) (σ : SymState) (e : RExp) : Set ContTr := match e with
         {(singleton σ, ⟨.v (vs.get f)⟩)}
       else {(singleton σ, ⟨.panic⟩)}
   | .enumerate (.v vl) n => {(singleton σ, ⟨.v (.arr (List.replicate n vl))⟩)}
+  | .call foo es => match es.mapM RExp.asValue with
+    | some vs => {([.event σ (EventMarker.invEv foo i vs) σ], ⟨.get i⟩) | (i : CId)}
+    | none => panic! "unreachable"
+  | .get i => {(SymTrace.compREvX σ i X, ⟨.x X⟩) | (X : LVar) (_ : ¬X ∈ σ.dom)}
   | _ => panic! "unreachable"
 
 def evalN (P : RProg) (σ : SymState) (e : RExp) : Set ContTr :=

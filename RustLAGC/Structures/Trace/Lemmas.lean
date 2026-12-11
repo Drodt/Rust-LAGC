@@ -88,6 +88,8 @@ theorem ConcrMap.mem_vars_applyOnEvent (ρ : ConcrMap) (ev : EventMarker) (x : L
     simp at hf
     exact hf x v hv rfl
   · simp at hx
+  · simp at hx
+  · simp at hx
 
 theorem SymTrace.mem_symb (τ : SymTrace) (x : LVar) (h : x ∈ τ.symb) :
     ∃ σ ∈ τ.states, (x, sym) ∈ σ.toList := by
@@ -155,4 +157,3 @@ theorem ConcrMap.applyOnTrace_allEventsSurrounded (ρ : ConcrMap) (τ : SymTrace
     decide_eq_true_eq] at hWF' ⊢
   exact ⟨⟨applyOnTrace_allStatesAgree ρ τ hFor, applyOnTrace_allEventVarsSym ρ τ hFor hWF,
     applyOnTrace_allEventsSurrounded ρ τ hFor hWF'.2.2⟩, applyOnTr_symb_isEmpty ρ τ hFor⟩
-

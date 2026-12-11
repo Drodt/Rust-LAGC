@@ -41,6 +41,7 @@ private theorem attach_map_normalize_of_fixed (es : List RExp)
   | case3 es _ _ _ ih | case4 es _ _ ih | case5 es _ _ _ ih | case6 es _ _ ih =>
     rw [normalize]
     split <;> simp only [normalize, attach_map_normalize_of_fixed es ih, *]
+  | case19 _ es ih => simp only [normalize, attach_map_normalize_of_fixed es ih]
   | _ => simp_all [normalize, RStmt.normalize, List.map_congr_left]
 
 end RExp

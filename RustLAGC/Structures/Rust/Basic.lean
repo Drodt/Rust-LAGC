@@ -16,6 +16,10 @@ abbrev Label := String
 -/
 abbrev RVar := String
 
+inductive CId where
+  | mk : Nat → CId
+deriving instance BEq, DecidableEq, ReflBEq, LawfulBEq, Repr for CId
+
 /--
   Enum of allowed operations in Rust
 -/
@@ -48,7 +52,7 @@ inductive RExp where
   | assign : RExp → RExp → RExp
   | arr   : List RExp → RExp
   | tuple : List RExp → RExp
-  -- call
+  | call : String → List RExp → RExp
   -- method call
   -- match
   -- field access
@@ -65,6 +69,7 @@ inductive RExp where
   | loop  : Label → RExp → RExp
   | panic : RExp
   | lframe : Label → RExp → RExp
+  | get : CId → RExp
   deriving Inhabited
 end
 
@@ -125,8 +130,10 @@ def RExp.reprPrec : RExp → Nat → Format
     Format.paren (Format.joinSep (es.attach.map fun ⟨e, _⟩ => RExp.reprPrec e 0) ("," ++ Format.line))
   | .arr es, _ =>
     Format.bracket "[" (Format.joinSep (es.attach.map fun ⟨e, _⟩ => RExp.reprPrec e 0) ("," ++ Format.line)) "]"
+  | .call foo es, _ => foo ++ "(" ++ (Format.joinSep (es.attach.map fun ⟨e, _⟩ => RExp.reprPrec e 0) ("," ++ Format.line)) ++ ")"
   | .index e1 e2, _ => (RExp.reprPrec e1 0) ++ "[" ++ RExp.reprPrec e2 0 ++ "]"
   | .enumerate e n, _ => "[" ++ RExp.reprPrec e 0 ++ "; " ++ repr n ++ "]"
+  | .get i, _ => "?" ++ repr i
 
 end
 
@@ -158,47 +165,51 @@ def RExp.induction {motive : RExp -> Sort v}
   (panic : motive RExp.panic)
   (tuple : ∀ vs : List RExp, (∀ v ∈ vs, motive v) → motive (RExp.tuple vs))
   (arr : ∀ vs : List RExp, (∀ v ∈ vs, motive v) → motive (RExp.arr vs))
+  (call : ∀ foo : String, ∀ es : List RExp, (∀ e ∈ es, motive e) → motive (RExp.call foo es))
   (refS : ∀ e : RExp, motive e → motive (RExp.refS e))
   (refM : ∀ e : RExp, motive e → motive (RExp.refM e))
   (assign : ∀ e1 e2 : RExp, motive e1 → motive e2 → motive (RExp.assign e1 e2))
   (index : ∀ e1 e2 : RExp, motive e1 → motive e2 → motive (RExp.index e1 e2))
   (enumerate : ∀ n : Nat, ∀ e : RExp, motive e → motive (RExp.enumerate e n))
+  (get : ∀ i : CId, motive (RExp.get i))
   (e : RExp) : motive e := match e with
   | .v val => v val
   | .x y => pv y
-  | .not e' => not e' (@induction motive v pv not block op ife loop lframe panic tuple arr refS refM assign index enumerate e')
-  | .block s e' => block s e' (@induction motive v pv not block op ife loop lframe panic tuple arr refS refM assign index enumerate e')
-  | .refS e' => refS e' (@induction motive v pv not block op ife loop lframe panic tuple arr refS refM assign index enumerate e')
-  | .refM e' => refM e' (@induction motive v pv not block op ife loop lframe panic tuple arr refS refM assign index enumerate e')
+  | .not e' => not e' (@induction motive v pv not block op ife loop lframe panic tuple arr call refS refM assign index enumerate get e')
+  | .block s e' => block s e' (@induction motive v pv not block op ife loop lframe panic tuple arr call refS refM assign index enumerate get e')
+  | .refS e' => refS e' (@induction motive v pv not block op ife loop lframe panic tuple arr call refS refM assign index enumerate get e')
+  | .refM e' => refM e' (@induction motive v pv not block op ife loop lframe panic tuple arr call refS refM assign index enumerate get e')
   | .op e1 o e2 =>
       op o e1 e2
-        (@induction motive v pv not block op ife loop lframe panic tuple arr refS refM assign index enumerate e1)
-        (@induction motive v pv not block op ife loop lframe panic tuple arr refS refM assign index enumerate e2)
+        (@induction motive v pv not block op ife loop lframe panic tuple arr call refS refM assign index enumerate get e1)
+        (@induction motive v pv not block op ife loop lframe panic tuple arr call refS refM assign index enumerate get e2)
   | .ife e1 e2 e3 =>
       ife e1 e2 e3
-        (@induction motive v pv not block op ife loop lframe panic tuple arr refS refM assign index enumerate e1)
-        (@induction motive v pv not block op ife loop lframe panic tuple arr refS refM assign index enumerate e2)
-        (@induction motive v pv not block op ife loop lframe panic tuple arr refS refM assign index enumerate e3)
+        (@induction motive v pv not block op ife loop lframe panic tuple arr call refS refM assign index enumerate get e1)
+        (@induction motive v pv not block op ife loop lframe panic tuple arr call refS refM assign index enumerate get e2)
+        (@induction motive v pv not block op ife loop lframe panic tuple arr call refS refM assign index enumerate get e3)
   | .loop lbl e' =>
     loop lbl e'
-      (@induction motive v pv not block op ife loop lframe panic tuple arr refS refM assign index enumerate e')
+      (@induction motive v pv not block op ife loop lframe panic tuple arr call refS refM assign index enumerate get e')
   | .lframe lbl e' =>
     lframe lbl e'
-      (@induction motive v pv not block op ife loop lframe panic tuple arr refS refM assign index enumerate e')
+      (@induction motive v pv not block op ife loop lframe panic tuple arr call refS refM assign index enumerate get e')
   | .panic => panic
-  | .tuple vs => tuple vs fun x _ => @induction motive v pv not block op ife loop lframe panic tuple arr refS refM assign index enumerate x
-  | .arr vs => arr vs fun x _ => @induction motive v pv not block op ife loop lframe panic tuple arr refS refM assign index enumerate x
+  | .tuple vs => tuple vs fun x _ => @induction motive v pv not block op ife loop lframe panic tuple arr call refS refM assign index enumerate get x
+  | .arr vs => arr vs fun x _ => @induction motive v pv not block op ife loop lframe panic tuple arr call refS refM assign index enumerate get x
+  | .call foo es => call foo es fun x _ => @induction motive v pv not block op ife loop lframe panic tuple arr call refS refM assign index enumerate get x
   | .assign e1 e2 =>
       assign e1 e2
-        (@induction motive v pv not block op ife loop lframe panic tuple arr refS refM assign index enumerate e1)
-        (@induction motive v pv not block op ife loop lframe panic tuple arr refS refM assign index enumerate e2)
+        (@induction motive v pv not block op ife loop lframe panic tuple arr call refS refM assign index enumerate get e1)
+        (@induction motive v pv not block op ife loop lframe panic tuple arr call refS refM assign index enumerate get e2)
   | .index e1 e2 =>
       index e1 e2
-        (@induction motive v pv not block op ife loop lframe panic tuple arr refS refM assign index enumerate e1)
-        (@induction motive v pv not block op ife loop lframe panic tuple arr refS refM assign index enumerate e2)
+        (@induction motive v pv not block op ife loop lframe panic tuple arr call refS refM assign index enumerate get e1)
+        (@induction motive v pv not block op ife loop lframe panic tuple arr call refS refM assign index enumerate get e2)
   | .enumerate e1 n =>
       enumerate n e1
-        (@induction motive v pv not block op ife loop lframe panic tuple arr refS refM assign index enumerate e1)
+        (@induction motive v pv not block op ife loop lframe panic tuple arr call refS refM assign index enumerate get e1)
+  | .get i => get i
 
 namespace RExp
 
@@ -266,6 +277,9 @@ def RExp.normalize (e : RExp) : RExp := match e with
 | .block s e => .block (s.map RStmt.normalize) e.normalize
 | .index e1 e2 => .index e1.normalize e2.normalize
 | .enumerate e1 n => .enumerate e1.normalize n
+| .call foo es =>
+  let es' := es.attach.map (fun ⟨e, _⟩ => e.normalize)
+  .call foo es'
 | e => e
 end
 
@@ -297,6 +311,8 @@ def RExp.rename : RExp → RVar → RVar → RExp
 | .block s e2, x, y => .block (s.map (RStmt.rename · x y)) (e2.rename x y)
 | .index e1 e2, x, y => .index (e1.rename x y) (e2.rename x y)
 | .enumerate e' n, x, y => .enumerate (e'.rename x y) n
+| .call foo es, x, y => .call foo (es.attach.map (fun ⟨e, _⟩ => e.rename x y))
+| .get i,_,_ => .get i
 end
 
 @[simp] def RStmt.exprs : RStmt → List RExp
@@ -330,6 +346,8 @@ mutual
 | .block s e => s.attach.all (fun ⟨st, _⟩ => st.wf) ∧ e.wf
 | .index e1 e2 => e1.wf ∧ e2.wf
 | .enumerate e' _ => e'.wf
+| .call _ es => es.attach.all (fun ⟨e, _⟩ => e.wf)
+| .get _ => true
 end
 
 /--
@@ -340,7 +358,7 @@ end
 -/
 structure RFunc where
   func ::
-  iden : Label
+  iden : String
   par  : List RVar
   exp  : RExp
 
@@ -358,6 +376,7 @@ mutual
 @[simp] def RExp.getLoops : RExp → List RExp
 | .v _ => []
 | .x _ => []
+| .get _ => []
 | .not e => e.getLoops
 | .op e1 _ e2 => e1.getLoops ++ e2.getLoops
 | .ife e1 e2 e3 => e1.getLoops ++ e2.getLoops ++ e3.getLoops
@@ -372,6 +391,7 @@ mutual
 | .assign e1 e2 => e1.getLoops ++ e2.getLoops
 | .loop lbl e => [.loop lbl e] ++ e.getLoops
 | .lframe _ e => e.getLoops
+| .call _ es => es.attach.flatMap (fun ⟨x,_⟩ => x.getLoops)
 end
 
 @[simp] def getLoopFromList (es : List RExp) (lbl : Label) : Option RExp :=
@@ -379,11 +399,15 @@ end
     | .loop lbl' _ => lbl == lbl'
     | _ => false)
 
-@[simp] def uniqueLabels (es : List RExp) : Prop :=
-  (es.filterMap
+@[simp] def getLabels (es : List RExp) : List Label :=
+  es.filterMap
     (fun x => match x with
     | .loop lbl _ => some lbl
-    | _ => none)).length ≤ 1
+    | _ => none)
+
+@[simp] def List.noDups {α} [BEq α] : List α → Bool
+| [] => true
+| h :: t => ¬t.contains h ∧ t.noDups
 
 @[simp] def RFunc.getLoops (foo : RFunc) : List RExp := foo.exp.getLoops
 
@@ -393,6 +417,11 @@ end
 @[simp] def RProg.getLoop (P : RProg) (lbl : Label) : Option RExp :=
   getLoopFromList P.getLoops lbl
 
+@[simp] def RProg.lookup (P : RProg) (name : String) : Option RFunc :=
+  P.foo.find? (fun x => x.iden == name)
+
 @[simp] def RProg.wf (P : RProg) : Prop :=
   -- TODO: expand
-  uniqueLabels P.getLoops
+  (getLabels P.getLoops).noDups
+  ∧ (P.foo.map RFunc.iden).noDups
+  ∧ P.foo.all (fun foo => foo.exp.wf)

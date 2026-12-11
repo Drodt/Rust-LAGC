@@ -23,6 +23,8 @@ open SVal
 inductive EvPar where
   | var : LVar → EvPar
   | val : Val → EvPar
+  | cid : CId → EvPar
+  | fn : String → EvPar
 
 deriving instance BEq for EvPar
 
@@ -30,6 +32,8 @@ instance : Repr EvPar where
   reprPrec p _ := match p with
   | .var x => repr x
   | .val v => repr v
+  | .cid i => repr i
+  | .fn foo => repr foo
 
 /--
   Def. 2.4. Inductive type of event markers
@@ -39,6 +43,18 @@ structure EventMarker where
   params : List EvPar
 
 @[simp] def EventMarker.panicEv := EventMarker.mk "panicEv" []
+
+@[simp] def EventMarker.invEv (foo : String) (i : CId) (args : List Val) := EventMarker.mk "invEv" ([.fn foo] ++ [.cid i] ++ args.map .val)
+
+@[simp] def EventMarker.invREv (foo : String) (i : CId) (args : List Val) := EventMarker.mk "invREv" ([.fn foo] ++ [.cid i] ++ args.map .val)
+
+@[simp] def EventMarker.invREvX (foo : String) (i : CId) (args : List LVar) := EventMarker.mk "invREv" ([.fn foo] ++ [.cid i] ++ args.map .var)
+
+@[simp] def EventMarker.retEv (X : LVar) := EventMarker.mk "retEv" [.var X]
+
+@[simp] def EventMarker.compREv (i : CId) (v : Val) := EventMarker.mk "compREv" ([.cid i] ++ [.val v])
+
+@[simp] def EventMarker.compREvX (i : CId) (X : LVar) := EventMarker.mk "compREv" ([.cid i] ++ [.var X])
 
 @[simp] def EventMarker.vars (ev : EventMarker) : List LVar := match ev with
 | mk _ eps => eps.filterMap (fun ep => match ep with
@@ -85,6 +101,8 @@ open EventMarker
   Singleton trace
 -/
 def SymTrace.singleton (s : SymState) : SymTrace := [ TraceElem.state s ]
+
+def SymTrace.compREvX (σ : SymState) (i : CId) (X : LVar) : SymTrace := [.event σ (EventMarker.compREvX i X) (σ.updateVar X .sym)]
 
 /-
   Symbolic chop; stitching together two traces
@@ -178,7 +196,7 @@ def ρ₀ : ConcrMap := ⟨[("X", Val.z 3)].toAssocList, by decide⟩
         | EvPar.var x => if let some v := ρ.find? x
             then EvPar.val v
             else e
-        | EvPar.val _ => e
+        | _ => e
         )))
 
 -- Def. 2.8.
