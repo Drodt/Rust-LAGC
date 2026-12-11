@@ -49,8 +49,8 @@ theorem replaceCont_comp (T : Set ContTr) (f g : RExp → RExp) :
   simp [replaceCont, Set.image_image]
 
 /-- One unfolding of `evalN`: evaluate the selected subexpression and plug the result into the hole. -/
-theorem evalN_hole (σ : SymState) (e e' : RExp) (he : HoleExp) (h : nextExp e RExp.isValue = (e', he)) :
-    evalN σ e = replaceCont (evalN σ e') he := by
+theorem evalN_hole (P : RProg) (σ : SymState) (e e' : RExp) (he : HoleExp) (h : nextExp e RExp.isValue = (e', he)) :
+    evalN P σ e = replaceCont (evalN P σ e') he := by
   by_cases hid : e' = e
   · subst hid
     have := nextExp_self_hole e' RExp.isValue (by simp [h])
@@ -63,8 +63,8 @@ theorem evalN_hole (σ : SymState) (e e' : RExp) (he : HoleExp) (h : nextExp e R
     simp [hid]
 
 /-- If `nextExp` selects `e` itself, `evalN` is the base step `evalBase`. -/
-theorem evalN_of_nextExp_self (σ : SymState) (e : RExp) (he : HoleExp)
-    (h : nextExp e RExp.isValue = (e, he)) : evalN σ e = evalBase σ e := by
+theorem evalN_of_nextExp_self (P : RProg) (σ : SymState) (e : RExp) (he : HoleExp)
+    (h : nextExp e RExp.isValue = (e, he)) : evalN P σ e = evalBase P σ e := by
   rw [evalN]
   split
   rename_i e'' he'' h'
@@ -93,15 +93,15 @@ private theorem sizeOf_lt_of_nextExp {e e' : RExp} {he : HoleExp}
   exact this.resolve_left hid
 
 /-- `evalN` is the base step on the redex, plugged into the hole: `evalN σ e = replaceCont (evalBase σ r) H`. -/
-theorem evalN_decompose (σ : SymState) (e : RExp) :
-    evalN σ e = replaceCont (evalBase σ (decompose e).1) (decompose e).2 := by
+theorem evalN_decompose (P : RProg) (σ : SymState) (e : RExp) :
+    evalN P σ e = replaceCont (evalBase P σ (decompose e).1) (decompose e).2 := by
   rcases hn : nextExp e RExp.isValue with ⟨e', he⟩
   by_cases hid : e' = e
   · subst hid
-    rw [evalN_of_nextExp_self σ e' he hn, decompose_self e' he hn]
+    rw [evalN_of_nextExp_self P σ e' he hn, decompose_self e' he hn]
     simp
   · have := sizeOf_lt_of_nextExp hn hid
-    rw [evalN_hole σ e e' he hn, evalN_decompose σ e', decompose_step e e' he hn hid,
+    rw [evalN_hole P σ e e' he hn, evalN_decompose P σ e', decompose_step e e' he hn hid,
       replaceCont_comp]
 termination_by sizeOf e
 
@@ -129,9 +129,9 @@ theorem decompose_redex (e : RExp) :
 termination_by sizeOf e
 
 /-- Membership in `evalN`: a continuation trace of `e` is a base-step result plugged into the hole. -/
-theorem mem_evalN_iff (σ : SymState) (e : RExp) (τ : SymTrace) (e' : RExp) :
-    (τ, ⟨e'⟩) ∈ evalN σ e ↔
-      ∃ e₀, (τ, ⟨e₀⟩) ∈ evalBase σ (decompose e).1 ∧ (decompose e).2 e₀ = e' := by
+theorem mem_evalN_iff (P : RProg) (σ : SymState) (e : RExp) (τ : SymTrace) (e' : RExp) :
+    (τ, ⟨e'⟩) ∈ evalN P σ e ↔
+      ∃ e₀, (τ, ⟨e₀⟩) ∈ evalBase P σ (decompose e).1 ∧ (decompose e).2 e₀ = e' := by
   rw [evalN_decompose]
   simp only [replaceCont, Set.mem_image, Prod.mk.injEq]
   constructor
@@ -322,8 +322,8 @@ theorem decompose_eq_nextExp (e : RExp) (hwf : e.wf) : decompose e = nextExp e R
     rfl
 
 /-- For well-formed expressions, `evalN` is the base step on the expression selected by `nextExp`. -/
-theorem evalN_eq_nextExp (σ : SymState) (e : RExp) (hwf : e.wf) :
-    evalN σ e = replaceCont (evalBase σ (nextExp e RExp.isValue).1) (nextExp e RExp.isValue).2 := by
+theorem evalN_eq_nextExp (P : RProg) (σ : SymState) (e : RExp) (hwf : e.wf) :
+    evalN P σ e = replaceCont (evalBase P σ (nextExp e RExp.isValue).1) (nextExp e RExp.isValue).2 := by
   rw [evalN_decompose, decompose_eq_nextExp e hwf]
 
 -- TODO: prove that one evaluation step preserves well-formedness: every continuation expression
@@ -333,7 +333,7 @@ theorem evalN_eq_nextExp (σ : SymState) (e : RExp) (hwf : e.wf) :
 /--
   `eval` and `evalN` agree on well-formed, normalized expressions.
 -/
-theorem eval_equiv (σ : SymState) (e : RExp) (hEWF : e.wf) (hN : e.isNormalized) : eval σ e = evalN σ e := by
+theorem eval_equiv (P : RProg) (σ : SymState) (e : RExp) (hEWF : e.wf) (hN : e.isNormalized) : eval σ e = evalN P σ e := by
   match e with
   | .v _ | .x _ | .panic | .loop _ _ =>
     unfold eval evalN evalBase nextExp
@@ -349,8 +349,8 @@ theorem eval_equiv (σ : SymState) (e : RExp) (hEWF : e.wf) (hN : e.isNormalized
       rcases hn : nextExp e1 RExp.isValue with ⟨e', he⟩
       have h1 : nextExp (.not e1) RExp.isValue = (e', .not ∘ he) := by
         rw [nextExp]; simp_all
-      rw [eval_not_of_not_isValue σ e1 hv, eval_equiv σ e1 (by simp_all) hN1, evalN_hole σ _ _ _ h1,
-        evalN_hole σ e1 _ _ hn, replaceCont_comp]
+      rw [eval_not_of_not_isValue σ e1 hv, eval_equiv P σ e1 (by simp_all) hN1, evalN_hole P σ _ _ _ h1,
+        evalN_hole P σ e1 _ _ hn, replaceCont_comp]
   | .op e1 o e2 =>
     simp only [RExp.isNormalized, RExp.normalize, RExp.op.injEq, true_and, decide_eq_true_eq] at hN
     by_cases hv1 : e1.isValue
@@ -362,13 +362,13 @@ theorem eval_equiv (σ : SymState) (e : RExp) (hEWF : e.wf) (hN : e.isNormalized
       · rcases hn : nextExp e2 RExp.isValue with ⟨e', he⟩
         have h1 : nextExp (.op (.v vl1) o e2) RExp.isValue = (e', (.op (.v vl1) o ·) ∘ he) := by
           rw [nextExp]; simp_all
-        rw [eval_op_of_not_isValue_right σ vl1 e2 o hv2, eval_equiv σ e2 (by simp_all) (by simpa using hN.2),
-          evalN_hole σ _ _ _ h1, evalN_hole σ e2 _ _ hn, replaceCont_comp]
+        rw [eval_op_of_not_isValue_right σ vl1 e2 o hv2, eval_equiv P σ e2 (by simp_all) (by simpa using hN.2),
+          evalN_hole P σ _ _ _ h1, evalN_hole P σ e2 _ _ hn, replaceCont_comp]
     · rcases hn : nextExp e1 RExp.isValue with ⟨e', he⟩
       have h1 : nextExp (.op e1 o e2) RExp.isValue = (e', (.op · o e2) ∘ he) := by
         rw [nextExp]; simp_all
-      rw [eval_op_of_not_isValue_left σ e1 e2 o hv1, eval_equiv σ e1 (by simp_all) (by simpa using hN.1),
-        evalN_hole σ _ _ _ h1, evalN_hole σ e1 _ _ hn, replaceCont_comp]
+      rw [eval_op_of_not_isValue_left σ e1 e2 o hv1, eval_equiv P σ e1 (by simp_all) (by simpa using hN.1),
+        evalN_hole P σ _ _ _ h1, evalN_hole P σ e1 _ _ hn, replaceCont_comp]
   | .ife e1 e2 e3 =>
     simp only [RExp.isNormalized, RExp.normalize, RExp.ife.injEq, decide_eq_true_eq] at hN
     by_cases hv : e1.isValue
@@ -380,8 +380,8 @@ theorem eval_equiv (σ : SymState) (e : RExp) (hEWF : e.wf) (hN : e.isNormalized
     · rcases hn : nextExp e1 RExp.isValue with ⟨e', he⟩
       have h1 : nextExp (.ife e1 e2 e3) RExp.isValue = (e', (.ife · e2 e3) ∘ he) := by
         rw [nextExp]; simp_all
-      rw [eval_ife_of_not_isValue σ e1 e2 e3 hv, eval_equiv σ e1 (by simp_all) (by simpa using hN.1),
-        evalN_hole σ _ _ _ h1, evalN_hole σ e1 _ _ hn, replaceCont_comp]
+      rw [eval_ife_of_not_isValue σ e1 e2 e3 hv, eval_equiv P σ e1 (by simp_all) (by simpa using hN.1),
+        evalN_hole P σ _ _ _ h1, evalN_hole P σ e1 _ _ hn, replaceCont_comp]
   | .block [] e1 =>
     simp only [RExp.isNormalized, RExp.normalize, List.map_nil, RExp.block.injEq, true_and,
       decide_eq_true_eq] at hN
@@ -392,8 +392,8 @@ theorem eval_equiv (σ : SymState) (e : RExp) (hEWF : e.wf) (hN : e.isNormalized
     · rcases hn : nextExp e1 RExp.isValue with ⟨e', he⟩
       have h1 : nextExp (.block [] e1) RExp.isValue = (e', (.block [] ·) ∘ he) := by
         rw [nextExp]; simp_all
-      rw [eval_block_nil_of_not_isValue σ e1 hv, eval_equiv σ e1 (by simp_all) (by simpa using hN),
-        evalN_hole σ _ _ _ h1, evalN_hole σ e1 _ _ hn, replaceCont_comp]
+      rw [eval_block_nil_of_not_isValue σ e1 hv, eval_equiv P σ e1 (by simp_all) (by simpa using hN),
+        evalN_hole P σ _ _ _ h1, evalN_hole P σ e1 _ _ hn, replaceCont_comp]
   | .block (.decl x e0 :: s) e2 =>
     have hN0 : e0.isNormalized := by
       simp only [RExp.isNormalized, RExp.normalize, List.map_cons, RStmt.normalize, RExp.block.injEq,
@@ -407,8 +407,8 @@ theorem eval_equiv (σ : SymState) (e : RExp) (hEWF : e.wf) (hN : e.isNormalized
       have h1 : nextExp (.block (.decl x e0 :: s) e2) RExp.isValue
           = (e', fun y => .block (.decl x (he y) :: s) e2) := by
         rw [nextExp]; simp_all
-      rw [eval_block_decl_of_not_isValue σ x e0 s e2 hv, eval_equiv σ e0 (by simp_all) hN0,
-        evalN_hole σ _ _ _ h1, evalN_hole σ e0 _ _ hn, replaceCont_comp]
+      rw [eval_block_decl_of_not_isValue σ x e0 s e2 hv, eval_equiv P σ e0 (by simp_all) hN0,
+        evalN_hole P σ _ _ _ h1, evalN_hole P σ e0 _ _ hn, replaceCont_comp]
       rfl
   | .block (.expr e0 :: s) e2 =>
     have hN0 : e0.isNormalized := by
@@ -423,8 +423,8 @@ theorem eval_equiv (σ : SymState) (e : RExp) (hEWF : e.wf) (hN : e.isNormalized
       have h1 : nextExp (.block (.expr e0 :: s) e2) RExp.isValue
           = (e', fun y => .block (.expr (he y) :: s) e2) := by
         rw [nextExp]; simp_all
-      rw [eval_block_expr_of_not_isValue σ e0 s e2 hv, eval_equiv σ e0 (by simp_all) hN0,
-        evalN_hole σ _ _ _ h1, evalN_hole σ e0 _ _ hn, replaceCont_comp]
+      rw [eval_block_expr_of_not_isValue σ e0 s e2 hv, eval_equiv P σ e0 (by simp_all) hN0,
+        evalN_hole P σ _ _ _ h1, evalN_hole P σ e0 _ _ hn, replaceCont_comp]
       rfl
   | .tuple es =>
     obtain ⟨hNs, hall⟩ := tuple_isNormalized hN
@@ -433,8 +433,8 @@ theorem eval_equiv (σ : SymState) (e : RExp) (hEWF : e.wf) (hN : e.isNormalized
     rcases hn : nextExp e1 RExp.isValue with ⟨e', he⟩
     have h1 : nextExp (.tuple es) RExp.isValue = (e', fun x => .tuple (pre ++ [he x] ++ post)) := by
       rw [nextExp_tuple_split es pre post e1 _ hs, hn]
-    rw [eval_tuple_split σ es pre post e1 hs, eval_equiv σ e1 (by simp_all) (hNs e1 hmem),
-      evalN_hole σ _ _ _ h1, evalN_hole σ e1 _ _ hn, replaceCont_comp]
+    rw [eval_tuple_split σ es pre post e1 hs, eval_equiv P σ e1 (by simp_all) (hNs e1 hmem),
+      evalN_hole P σ _ _ _ h1, evalN_hole P σ e1 _ _ hn, replaceCont_comp]
     rfl
   | .arr es =>
     obtain ⟨hNs, hall⟩ := arr_isNormalized hN
@@ -443,8 +443,8 @@ theorem eval_equiv (σ : SymState) (e : RExp) (hEWF : e.wf) (hN : e.isNormalized
     rcases hn : nextExp e1 RExp.isValue with ⟨e', he⟩
     have h1 : nextExp (.arr es) RExp.isValue = (e', fun x => .arr (pre ++ [he x] ++ post)) := by
       rw [nextExp_arr_split es pre post e1 _ hs, hn]
-    rw [eval_arr_split σ es pre post e1 hs, eval_equiv σ e1 (by simp_all) (hNs e1 hmem),
-      evalN_hole σ _ _ _ h1, evalN_hole σ e1 _ _ hn, replaceCont_comp]
+    rw [eval_arr_split σ es pre post e1 hs, eval_equiv P σ e1 (by simp_all) (hNs e1 hmem),
+      evalN_hole P σ _ _ _ h1, evalN_hole P σ e1 _ _ hn, replaceCont_comp]
     rfl
   | .refS e1 =>
     by_cases hp : e1.isPlace
@@ -491,8 +491,8 @@ theorem eval_equiv (σ : SymState) (e : RExp) (hEWF : e.wf) (hN : e.isNormalized
     · rcases hn : nextExp e2 RExp.isValue with ⟨e', he⟩
       have h1 : nextExp (.assign ae e2) RExp.isValue = (e', (.assign ae ·) ∘ he) := by
         rw [nextExp]; simp_all
-      rw [eval_assign_of_not_isValue σ ae e2 hv, eval_equiv σ e2 (by simp_all) (by simpa using hN.2),
-        evalN_hole σ _ _ _ h1, evalN_hole σ e2 _ _ hn, replaceCont_comp]
+      rw [eval_assign_of_not_isValue σ ae e2 hv, eval_equiv P σ e2 (by simp_all) (by simpa using hN.2),
+        evalN_hole P σ _ _ _ h1, evalN_hole P σ e2 _ _ hn, replaceCont_comp]
   | .index e1 e2 =>
     simp only [RExp.isNormalized, RExp.normalize, RExp.index.injEq, decide_eq_true_eq] at hN
     by_cases hv1 : e1.isValue
@@ -504,13 +504,13 @@ theorem eval_equiv (σ : SymState) (e : RExp) (hEWF : e.wf) (hN : e.isNormalized
       · rcases hn : nextExp e2 RExp.isValue with ⟨e', he⟩
         have h1 : nextExp (.index (.v vl1) e2) RExp.isValue = (e', (.index (.v vl1) ·) ∘ he) := by
           rw [nextExp]; simp_all
-        rw [eval_index_of_not_isValue_right σ vl1 e2 hv2, eval_equiv σ e2 (by simp_all) (by simpa using hN.2),
-          evalN_hole σ _ _ _ h1, evalN_hole σ e2 _ _ hn, replaceCont_comp]
+        rw [eval_index_of_not_isValue_right σ vl1 e2 hv2, eval_equiv P σ e2 (by simp_all) (by simpa using hN.2),
+          evalN_hole P σ _ _ _ h1, evalN_hole P σ e2 _ _ hn, replaceCont_comp]
     · rcases hn : nextExp e1 RExp.isValue with ⟨e', he⟩
       have h1 : nextExp (.index e1 e2) RExp.isValue = (e', (.index · e2) ∘ he) := by
         rw [nextExp]; simp_all
-      rw [eval_index_of_not_isValue_left σ e1 e2 hv1, eval_equiv σ e1 (by simp_all) (by simpa using hN.1),
-        evalN_hole σ _ _ _ h1, evalN_hole σ e1 _ _ hn, replaceCont_comp]
+      rw [eval_index_of_not_isValue_left σ e1 e2 hv1, eval_equiv P σ e1 (by simp_all) (by simpa using hN.1),
+        evalN_hole P σ _ _ _ h1, evalN_hole P σ e1 _ _ hn, replaceCont_comp]
   | .enumerate e1 n =>
     have hN1 : e1.isNormalized := by simpa [RExp.normalize] using hN
     by_cases hv : e1.isValue
@@ -520,6 +520,6 @@ theorem eval_equiv (σ : SymState) (e : RExp) (hEWF : e.wf) (hN : e.isNormalized
     · rcases hn : nextExp e1 RExp.isValue with ⟨e', he⟩
       have h1 : nextExp (.enumerate e1 n) RExp.isValue = (e', (.enumerate · n) ∘ he) := by
         rw [nextExp]; simp_all
-      rw [eval_enumerate_of_not_isValue σ e1 n hv, eval_equiv σ e1 (by simp_all) hN1,
-        evalN_hole σ _ _ _ h1, evalN_hole σ e1 _ _ hn, replaceCont_comp]
+      rw [eval_enumerate_of_not_isValue σ e1 n hv, eval_equiv P σ e1 (by simp_all) hN1,
+        evalN_hole P σ _ _ _ h1, evalN_hole P σ e1 _ _ hn, replaceCont_comp]
 termination_by e

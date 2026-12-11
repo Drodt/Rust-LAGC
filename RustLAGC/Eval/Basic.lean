@@ -288,7 +288,7 @@ theorem nextExp_sizeOf (e : RExp) (stop : RExp → Bool) :
   Base step of `evalN`: evaluates an expression whose evaluation does not need to descend into a
   subexpression first (a redex), i.e. one for which `nextExp` returns the expression itself.
 -/
-def evalBase (σ : SymState) (e : RExp) : Set ContTr := match e with
+def evalBase (_ : RProg) (σ : SymState) (e : RExp) : Set ContTr := match e with
   | .v _ => ∅
   | .x y => {(singleton σ, ⟨ .v (σ.find! y).asVal! ⟩)}
   | .not (.v (.b true)) => {(singleton σ, ⟨ .v (.b false) ⟩ )}
@@ -334,17 +334,17 @@ def evalBase (σ : SymState) (e : RExp) : Set ContTr := match e with
   | .enumerate (.v vl) n => {(singleton σ, ⟨.v (.arr (List.replicate n vl))⟩)}
   | _ => panic! "unreachable"
 
-def evalN (σ : SymState) (e : RExp) : Set ContTr :=
+def evalN (P : RProg) (σ : SymState) (e : RExp) : Set ContTr :=
   match h : nextExp e RExp.isValue with
   | (e', he) =>
     if hid : e' = e
-      then evalBase σ e
+      then evalBase P σ e
       else
         have : sizeOf e' < sizeOf e := by
           have := (nextExp_sizeOf e RExp.isValue).2
           rw [h] at this
           exact this.resolve_left hid
-        replaceCont (evalN σ e') he
+        replaceCont (evalN P σ e') he
 termination_by sizeOf e
 
 /--
@@ -373,6 +373,8 @@ section Examples
 
 private abbrev σb : SymState := SymState.empty.insert "b" (SVal.val (.b false))
 
+private abbrev P0 : RProg := RProg.prog [] (RFunc.func "main" [] (.panic))
+
 -- Example 3.2
 example : eval σb (.x "b") = {(singleton σb, ⟨ .v (.b false) ⟩)} := by
   simp [eval]; rfl
@@ -380,11 +382,11 @@ example : eval σb (.not (.v (.b false))) = {(singleton σb, ⟨ .v (.b true) �
   simp [eval]
 example : eval σb (.not (.x "b")) = {(singleton σb, ⟨ .not (.v (.b false)) ⟩)} := by
   simp [eval]; rfl
-example : evalN σb (.x "b") = {(singleton σb, ⟨ .v (.b false) ⟩)} := by
+example : evalN P0 σb (.x "b") = {(singleton σb, ⟨ .v (.b false) ⟩)} := by
   rw [evalN]; simp [nextExp]; rfl
-example : evalN σb (.not (.v (.b false))) = {(singleton σb, ⟨ .v (.b true) ⟩)} := by
+example : evalN P0 σb (.not (.v (.b false))) = {(singleton σb, ⟨ .v (.b true) ⟩)} := by
   rw [evalN]; simp [nextExp, evalBase, RExp.isValue, RExp.asValue]
-example : evalN σb (.not (.x "b")) = {(singleton σb, ⟨ .not (.v (.b false)) ⟩)} := by
+example : evalN P0 σb (.not (.x "b")) = {(singleton σb, ⟨ .not (.v (.b false)) ⟩)} := by
   rw [evalN]; simp [nextExp, RExp.isValue, RExp.asValue]
   rw [evalN]; simp only [nextExp, dite_true]; simp [evalBase]; rfl
 
