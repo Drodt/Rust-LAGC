@@ -109,6 +109,12 @@ def nextExp (e : RExp) (stop : RExp → Bool) : RExp × HoleExp := match e with
         let (ae', he) := nextExp ae RExp.isAssignVal
         (ae', (.assign · e) ∘ he)
 | .loop lbl body => (.loop lbl body, id)
+| .lframe lbl e =>
+  if e.isValue
+    then (.lframe lbl e, id)
+    else -- TODO: handle break/continue
+      let (e', he) := nextExp e RExp.isValue
+      (e', (.lframe lbl ·) ∘ he)
 | .panic => (.panic, id)
 | .op e1 o e2 =>
   if e1.isValue ∧ e2.isValue
@@ -238,7 +244,10 @@ def eval (P : RProg) (σ : SymState) (e : RExp) : Set ContTr := match e with
       else replaceCont (eval P σ e1) (.assign · (.v vl))
   | .assign e1 e2 => replaceCont (eval P σ e2) (.assign e1 ·)
   -- loop
-  | .loop _ _ => panic! "loops to be supported"
+  | .loop lbl body => {(singleton σ, ⟨.lframe lbl body⟩)}
+  | .lframe lbl (.v _) => {(singleton σ, ⟨(P.getLoop lbl).get!⟩)}
+  -- TODO: handle break/continue
+  | .lframe lbl e => replaceCont (eval P σ e) (.lframe lbl ·)
   -- panic
   | .panic => {([.event σ EventMarker.panicEv σ], ⟨ .v (.tuple []) ⟩)}
   -- tuples and arrays: evaluate the leftmost element that is not yet a value
@@ -288,7 +297,7 @@ theorem nextExp_sizeOf (e : RExp) (stop : RExp → Bool) :
   Base step of `evalN`: evaluates an expression whose evaluation does not need to descend into a
   subexpression first (a redex), i.e. one for which `nextExp` returns the expression itself.
 -/
-def evalBase (_ : RProg) (σ : SymState) (e : RExp) : Set ContTr := match e with
+def evalBase (P : RProg) (σ : SymState) (e : RExp) : Set ContTr := match e with
   | .v _ => ∅
   | .x y => {(singleton σ, ⟨ .v (σ.find! y).asVal! ⟩)}
   | .not (.v (.b true)) => {(singleton σ, ⟨ .v (.b false) ⟩ )}
@@ -323,7 +332,8 @@ def evalBase (_ : RProg) (σ : SymState) (e : RExp) : Set ContTr := match e with
   | .ife (.v (.b false)) _ e3 => {(singleton σ, ⟨ e3 ⟩ )}
   | .ife (.v _) _ _ => panic! "expected boolean condition"
   | .assign (.x y) (.v vl) => {([TraceElem.state σ, TraceElem.state (σ.insert y (.val vl))], ⟨ .unit ⟩)}
-  | .loop _ _ => panic! "loops to be supported"
+  | .loop lbl body => {(singleton σ, ⟨.lframe lbl body⟩)}
+  | .lframe lbl (.v _) => {(singleton σ, ⟨(P.getLoop lbl).get!⟩)}
   | .panic => {([.event σ EventMarker.panicEv σ], ⟨ .v (.tuple []) ⟩)}
   | .index (.v (.arr vs)) (.v (.z i)) =>
     if hi : i ≥ 0 ∧ vs.length > i

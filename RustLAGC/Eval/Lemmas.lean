@@ -6,11 +6,11 @@ theorem next_wf (e e' : RExp) (stop : RExp → Bool) (he : HoleExp) (res : nextE
   he e' = e := by
   fun_induction nextExp e stop generalizing e' he with
   -- `tuple`/`arr`: the unreachable `panic!` branch contradicts `splitExprList_some`
-  | case27 _ _ hall _ _ hs | case30 _ _ hall _ _ hs =>
+  | case29 _ _ hall _ _ hs | case32 _ _ hall _ _ hs =>
     obtain ⟨_, _, _, hs'⟩ := splitExprList_some hall
     simp [hs'] at hs
   -- `tuple`/`arr`: recursing into the split-off element
-  | case26 _ _ _ _ _ _ hs _ _ _ hn ih | case29 _ _ _ _ _ _ hs _ _ _ hn ih =>
+  | case28 _ _ _ _ _ _ hs _ _ _ hn ih | case31 _ _ _ _ _ _ hs _ _ _ hn ih =>
     obtain ⟨rfl, rfl⟩ := Prod.mk.inj res
     simp [ih _ _ hn, ← splitExprList_eq hs]
   -- all other cases: either the identity hole, or a single recursive call
@@ -160,6 +160,10 @@ theorem eval_ife_of_not_isValue (P : RProg) (σ : SymState) (e1 e2 e3 : RExp) (h
     eval P σ (.ife e1 e2 e3) = replaceCont (eval P σ e1) (.ife · e2 e3) := by
   cases e1 <;> simp at h <;> rw [eval.eq_def]
 
+theorem eval_lframe_of_not_isValue (P : RProg) (σ : SymState) (lbl : Label) (e : RExp) (h : ¬ e.isValue) :
+    eval P σ (.lframe lbl e) = replaceCont (eval P σ e) (.lframe lbl ·) := by
+  cases e <;> simp at h <;> rw [eval.eq_def]
+
 theorem eval_block_nil_of_not_isValue (P : RProg) (σ : SymState) (e : RExp) (h : ¬ e.isValue) :
     eval P σ (.block [] e) = replaceCont (eval P σ e) (.block [] ·) := by
   cases e <;> simp at h <;> rw [eval.eq_def]
@@ -296,7 +300,7 @@ theorem RExp.isPlaceExp_eq_isPlace (e : RExp) : e.isPlaceExp = e.isPlace := by
 theorem nextExp_idem (e : RExp) (stop : RExp → Bool) (hs : stop = RExp.isValue) (hwf : e.wf) :
     (nextExp (nextExp e stop).1 RExp.isValue).1 = (nextExp e stop).1 := by
   fun_induction nextExp e stop with
-  | case27 _ _ hall _ _ hs' | case30 _ _ hall _ _ hs' =>
+  | case29 _ _ hall _ _ hs' | case32 _ _ hall _ _ hs' =>
     obtain ⟨_, _, _, h'⟩ := splitExprList_some hall
     simp [h'] at hs'
   | _ =>
@@ -381,6 +385,17 @@ theorem eval_equiv (P : RProg) (σ : SymState) (e : RExp) (hEWF : e.wf) (hN : e.
       have h1 : nextExp (.ife e1 e2 e3) RExp.isValue = (e', (.ife · e2 e3) ∘ he) := by
         rw [nextExp]; simp_all
       rw [eval_ife_of_not_isValue P σ e1 e2 e3 hv, eval_equiv P σ e1 (by simp_all) (by simpa using hN.1),
+        evalN_hole P σ _ _ _ h1, evalN_hole P σ e1 _ _ hn, replaceCont_comp]
+  | .lframe lbl e1 =>
+    have hN1 : e1.isNormalized := by simpa [RExp.isNormalized, RExp.normalize] using hN
+    by_cases hv : e1.isValue
+    · obtain ⟨vl, rfl⟩ : ∃ vl, e1 = .v vl := by cases e1 <;> simp_all
+      unfold eval evalN evalBase nextExp
+      simp
+    · rcases hn : nextExp e1 RExp.isValue with ⟨e', he⟩
+      have h1 : nextExp (.lframe lbl e1) RExp.isValue = (e', (.lframe lbl ·) ∘ he) := by
+        rw [nextExp]; simp_all
+      rw [eval_lframe_of_not_isValue P σ lbl e1 hv, eval_equiv P σ e1 (by simp_all) hN1,
         evalN_hole P σ _ _ _ h1, evalN_hole P σ e1 _ _ hn, replaceCont_comp]
   | .block [] e1 =>
     simp only [RExp.isNormalized, RExp.normalize, List.map_nil, RExp.block.injEq, true_and,
