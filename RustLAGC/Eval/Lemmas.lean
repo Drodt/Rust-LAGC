@@ -1,4 +1,5 @@
 import RustLAGC.Eval.Basic
+import RustLAGC.Eval.Old
 import RustLAGC.Structures.Rust.Lemmas
 
 /-- The hole returned by `nextExp` plugs the selected subexpression back into the original. -/

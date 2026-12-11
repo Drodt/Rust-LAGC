@@ -10,6 +10,7 @@ import RustLAGC.Structures.State.Lemmas
 import RustLAGC.Structures.Trace.Basic
 import RustLAGC.Structures.Trace.Lemmas
 import RustLAGC.Eval.Basic
+import RustLAGC.Eval.Old
 import RustLAGC.Eval.Lemmas
 
 open SVal

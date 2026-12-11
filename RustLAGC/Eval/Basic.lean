@@ -185,118 +185,6 @@ def nextExp (e : RExp) (stop : RExp → Bool) : RExp × HoleExp := match e with
 termination_by e
 
 /--
-  Local evaluation function. Returns the set of continuation traces for one evaluation step
-  of `e` in state `σ`.
--/
-def eval (P : RProg) (σ : SymState) (e : RExp) : Set ContTr := match e with
-  -- val
-  | .v _   => ∅
-  -- pv
-  | .x y => {(singleton σ, ⟨ .v (σ.find! y).asVal! ⟩)}
-  -- not
-  | .not (.v (.b true)) => {(singleton σ, ⟨ .v (.b false) ⟩ )}
-  | .not (.v (.b false)) => {(singleton σ, ⟨ .v (.b true) ⟩ )}
-  | .not (.v _) => panic! "only boolean values are allowed"
-  | .not e' => replaceCont (eval P σ e') .not
-  -- block
-  | .block [] (.v vl) => {(singleton σ, ⟨.v vl⟩)}
-  | .block [] e2 => replaceCont (eval P σ e2) (.block [] ·)
-  | .block (.decl x (.v vl) :: s) e2 =>
-    {([TraceElem.state σ, TraceElem.state (σ.insert x' (.val vl))], ⟨(RExp.block s e2).rename x x'⟩) | (x' : RVar) (_ : ¬(x' ∈ σ.dom))}
-  | .block (.decl x e :: s) e2 =>
-    replaceCont (eval P σ e) (fun y => .block (.decl x y :: s) e2)
-  | .block (.expr (.v _) :: s) e2 => {(singleton σ, ⟨.block s e2⟩)}
-  | .block (.expr e1 :: s) e2 => replaceCont (eval P σ e1) (fun x => .block (.expr x :: s) e2)
-  -- ref s
-  | .refS (.x y) => {(singleton σ, ⟨ .v (.refS (Place.pV y) b) ⟩) | (b : BId) (_ : σ.containsBId b = false)}
-  | .refS e' => replaceCont (eval P σ e') .refS
-  -- ref m
-  | .refM (.x y) => {(singleton σ, ⟨ .v (.refM (Place.pV y) b) ⟩) | (b : BId) (_ : σ.containsBId b = false)}
-  | .refM e' => replaceCont (eval P σ e') .refM
-  -- addition
-  | .op (.v (.z n1)) ROp.add (.v (.z n2)) =>
-      if n1 + n2 ≤ 255
-        then {(singleton σ, ⟨ .v (.z (n1 + n2)) ⟩ )}
-        else {(singleton σ, ⟨ .panic ⟩ )}
-  | .op (.v (.z _)) ROp.add (.v _) => panic! "cannot add number and other value"
-  | .op (.v _) ROp.add (.v _) => panic! "cannot only add numbers"
-  | .op (.v v1) ROp.add e2 => replaceCont (eval P σ e2) (.op (.v v1) ROp.add ·)
-  | .op e1 ROp.add e2 => replaceCont (eval P σ e1) (.op · ROp.add e2)
-  -- subtraction
-  | .op (.v (.z n1)) ROp.sub (.v (.z n2)) =>
-      if n1 - n2 ≥ 0
-        then {(singleton σ, ⟨ .v (.z (n1 - n2)) ⟩ )}
-        else {(singleton σ, ⟨ .panic ⟩ )}
-  | .op (.v (.z _)) ROp.sub (.v _) => panic! "cannot subtract number and other value"
-  | .op (.v _) ROp.sub (.v _) => panic! "cannot only subtract numbers"
-  | .op (.v v1) ROp.sub e2 => replaceCont (eval P σ e2) (.op (.v v1) ROp.sub ·)
-  | .op e1 ROp.sub e2 => replaceCont (eval P σ e1) (.op · ROp.sub e2)
-  -- multiplication
-  | .op (.v (.z n1)) ROp.mul (.v (.z n2)) =>
-      if n1 * n2 ≤ 255
-        then {(singleton σ, ⟨ .v (.z (n1 * n2)) ⟩ )}
-        else {(singleton σ, ⟨ .panic ⟩ )}
-  | .op (.v (.z _)) ROp.mul (.v _) => panic! "cannot multiply number and other value"
-  | .op (.v _) ROp.mul (.v _) => panic! "cannot only multiply numbers"
-  | .op (.v v1) ROp.mul e2 => replaceCont (eval P σ e2) (.op (.v v1) ROp.mul ·)
-  | .op e1 ROp.mul e2 => replaceCont (eval P σ e1) (.op · ROp.mul e2)
-  -- if then else
-  | .ife (.v (.b true)) e2 _ => {(singleton σ, ⟨ e2 ⟩ )}
-  | .ife (.v (.b false)) _ e3 => {(singleton σ, ⟨ e3 ⟩ )}
-  | .ife (.v _) _ _ => panic! "expected boolean condition"
-  | .ife e1 e2 e3 => replaceCont (eval P σ e1) (.ife · e2 e3)
-  -- assignments
-  | .assign (.x y) (.v vl) => {([TraceElem.state σ, TraceElem.state (σ.insert y (.val vl))], ⟨ .unit ⟩)}
-  | .assign e1 (.v vl) =>
-    if e1.isAssignVal
-      -- destructuring assignment to a tuple/array of places, as in `evalN`
-      then panic! "unreachable"
-      else replaceCont (eval P σ e1) (.assign · (.v vl))
-  | .assign e1 e2 => replaceCont (eval P σ e2) (.assign e1 ·)
-  -- loop
-  | .loop lbl body => {(singleton σ, ⟨.lframe lbl body⟩)}
-  | .lframe lbl (.v _) => {(singleton σ, ⟨(P.getLoop lbl).get!⟩)}
-  -- TODO: handle break/continue
-  | .lframe lbl e => replaceCont (eval P σ e) (.lframe lbl ·)
-  -- panic
-  | .panic => {([.event σ EventMarker.panicEv σ], ⟨ .v (.tuple []) ⟩)}
-  -- tuples and arrays: evaluate the leftmost element that is not yet a value
-  | .tuple es => match h : splitExprList es RExp.isValue with
-    | (pre, some e', post) =>
-        have : e' ∈ es := splitExprList_mem h
-        replaceCont (eval P σ e') (fun x => .tuple (pre ++ [x] ++ post))
-    | (_, none, _) => match es.mapM RExp.asValue with
-      | some vs => {(singleton σ, ⟨ .v (.tuple vs) ⟩)}
-      | none => panic! "unreachable: tuple element is neither a value nor evaluable"
-  | .arr es => match h : splitExprList es RExp.isValue with
-    | (pre, some e', post) =>
-        have : e' ∈ es := splitExprList_mem h
-        replaceCont (eval P σ e') (fun x => .arr (pre ++ [x] ++ post))
-    | (_, none, _) => match es.mapM RExp.asValue with
-      | some vs => {(singleton σ, ⟨ .v (.arr vs) ⟩)}
-      | none => panic! "unreachable: array element is neither a value nor evaluable"
-  | .index (.v (.arr vs)) (.v (.z i)) =>
-    if hi : i ≥ 0 ∧ vs.length > i
-      then
-        let f : Fin vs.length := ⟨i.toNat, by omega⟩
-        {(singleton σ, ⟨.v (vs.get f)⟩)}
-      else {(singleton σ, ⟨.panic⟩)}
-  | .index (.v _) (.v _) => panic! "unreachable"
-  | .index (.v vl) e2 => replaceCont (eval P σ e2) (.index (.v vl) ·)
-  | .index e1 e2 => replaceCont (eval P σ e1) (.index · e2)
-  | .enumerate (.v vl) n => {(singleton σ, ⟨.v (.arr (List.replicate n vl))⟩)}
-  | .enumerate e1 n => replaceCont (eval P σ e1) (.enumerate · n)
-  | .call foo es => match h : splitExprList es RExp.isValue with
-    | (pre, some e', post) =>
-      have : e' ∈ es := splitExprList_mem h
-      replaceCont (eval P σ e') (fun x => .call foo (pre ++ [x] ++ post))
-    | (_, none, _) => match es.mapM RExp.asValue with
-      | some vs => {([.event σ (EventMarker.invEv foo i vs) σ], ⟨ .get i ⟩) | (i : CId)}
-      | none => panic! "unreachable: tuple element is neither a value nor evaluable"
-  | .get i => {(SymTrace.compREvX σ i X, ⟨.x X⟩) | (X : LVar) (_ : ¬ X ∈ σ.dom)}
-termination_by e
-
-/--
   `nextExp` never returns a larger expression, and it either stops at `e` itself
   or descends into a strictly smaller subexpression. Used for termination of `evalN`.
 -/
@@ -414,12 +302,6 @@ private abbrev σb : SymState := SymState.empty.insert "b" (SVal.val (.b false))
 private abbrev P0 : RProg := RProg.prog [] (RFunc.func "main" [] (.panic))
 
 -- Example 3.2
-example : eval P0 σb (.x "b") = {(singleton σb, ⟨ .v (.b false) ⟩)} := by
-  simp [eval]; rfl
-example : eval P0 σb (.not (.v (.b false))) = {(singleton σb, ⟨ .v (.b true) ⟩)} := by
-  simp [eval]
-example : eval P0 σb (.not (.x "b")) = {(singleton σb, ⟨ .not (.v (.b false)) ⟩)} := by
-  simp [eval]; rfl
 example : evalN P0 σb (.x "b") = {(singleton σb, ⟨ .v (.b false) ⟩)} := by
   rw [evalN]; simp [nextExp]; rfl
 example : evalN P0 σb (.not (.v (.b false))) = {(singleton σb, ⟨ .v (.b true) ⟩)} := by
@@ -429,20 +311,22 @@ example : evalN P0 σb (.not (.x "b")) = {(singleton σb, ⟨ .not (.v (.b false
   rw [evalN]; simp only [nextExp, dite_true]; simp [evalBase]; rfl
 
 -- Example 3.3
-example : eval P0 (SymState.empty.insert "arr" (SVal.val (.arr [.z 8, .z 8, .z 8]))) (.refM (.x "arr"))
+example : evalN P0 (SymState.empty.insert "arr" (SVal.val (.arr [.z 8, .z 8, .z 8]))) (.refM (.x "arr"))
     = {(singleton (SymState.empty.insert "arr" (SVal.val (.arr [.z 8, .z 8, .z 8]))),
         ⟨ .v (.refM (Place.pV "arr") b) ⟩) | (b : BId)} := by
-  simp [eval, SVal.containsBId, Val.containsBId]
+  rw [evalN]; simp [nextExp, RExp.isPlace, evalBase, SVal.containsBId, Val.containsBId]
 
 -- Example 3.4
-example : eval P0 σb (.assign (.x "c") (.not (.x "b")))
+example : evalN P0 σb (.assign (.x "c") (.not (.x "b")))
     = {(singleton σb, ⟨ .assign (.x "c") (.not (.v (.b false))) ⟩)} := by
-  simp [eval]; rfl
-example : eval P0 σb (.assign (.x "c") (.not (.v (.b false))))
+  rw [evalN]; simp [nextExp, RExp.isValue, RExp.asValue]
+  rw [evalN]; simp only [nextExp]; simp [evalBase]; rfl
+example : evalN P0 σb (.assign (.x "c") (.not (.v (.b false))))
     = {(singleton σb, ⟨ .assign (.x "c") (.v (.b true)) ⟩)} := by
-  simp [eval]
-example : eval P0 σb (.assign (.x "c") (.v (.b true)))
+  rw [evalN]; simp [nextExp, RExp.isValue, RExp.asValue]
+  rw [evalN]; simp only [nextExp]; simp [evalBase, RExp.isValue, RExp.asValue]
+example : evalN P0 σb (.assign (.x "c") (.v (.b true)))
     = {([TraceElem.state σb, TraceElem.state (σb.insert "c" (.val (.b true)))], ⟨ RExp.unit ⟩)} := by
-  simp [eval]
+  rw [evalN]; simp [nextExp, evalBase, RExp.isValue, RExp.asValue, RExp.isAssignVal, RExp.isPlace]
 
 end Examples
