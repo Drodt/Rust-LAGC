@@ -59,8 +59,8 @@ inductive RExp where
   | index : RExp → RExp → RExp
   | refS : RExp → RExp
   | refM : RExp → RExp
-  -- break
-  -- continue
+  | brk : Label → RExp → RExp
+  | cont : Label → RExp
   | ret : RExp → RExp
   -- struct
   | enumerate : RExp → Nat → RExp
@@ -135,6 +135,12 @@ def RExp.reprPrec : RExp → Nat → Format
   | .enumerate e n, _ => "[" ++ RExp.reprPrec e 0 ++ "; " ++ repr n ++ "]"
   | .get i, _ => "?" ++ repr i
   | .ret e, _ => "return " ++ RExp.reprPrec e 0
+  | .brk lbl e, _ =>
+    let lbl' := if lbl.startsWith "'" then lbl else "'" ++ lbl
+    "break " ++ lbl' ++ RExp.reprPrec e 0
+  | .cont lbl, _ =>
+    let lbl' := if lbl.startsWith "'" then lbl else "'" ++ lbl
+    "continue " ++ lbl'
 end
 
 instance : Repr RExp where
@@ -173,45 +179,49 @@ def RExp.induction {motive : RExp -> Sort v}
   (enumerate : ∀ n : Nat, ∀ e : RExp, motive e → motive (RExp.enumerate e n))
   (get : ∀ i : CId, motive (RExp.get i))
   (ret : ∀ e : RExp, motive e → motive (RExp.ret e))
+  (brk : ∀ lbl : Label, ∀ e : RExp, motive e → motive (RExp.brk lbl e))
+  (cont : ∀ lbl : Label, motive (RExp.cont lbl))
   (e : RExp) : motive e := match e with
   | .v val => v val
   | .x y => pv y
-  | .not e' => not e' (@induction motive v pv not block op ife loop lframe panic tuple arr call refS refM assign index enumerate get ret e')
-  | .block s e' => block s e' (@induction motive v pv not block op ife loop lframe panic tuple arr call refS refM assign index enumerate get ret e')
-  | .refS e' => refS e' (@induction motive v pv not block op ife loop lframe panic tuple arr call refS refM assign index enumerate get ret e')
-  | .refM e' => refM e' (@induction motive v pv not block op ife loop lframe panic tuple arr call refS refM assign index enumerate get ret e')
+  | .not e' => not e' (@induction motive v pv not block op ife loop lframe panic tuple arr call refS refM assign index enumerate get ret brk cont e')
+  | .block s e' => block s e' (@induction motive v pv not block op ife loop lframe panic tuple arr call refS refM assign index enumerate get ret brk cont e')
+  | .refS e' => refS e' (@induction motive v pv not block op ife loop lframe panic tuple arr call refS refM assign index enumerate get ret brk cont e')
+  | .refM e' => refM e' (@induction motive v pv not block op ife loop lframe panic tuple arr call refS refM assign index enumerate get ret brk cont e')
   | .op e1 o e2 =>
       op o e1 e2
-        (@induction motive v pv not block op ife loop lframe panic tuple arr call refS refM assign index enumerate get ret e1)
-        (@induction motive v pv not block op ife loop lframe panic tuple arr call refS refM assign index enumerate get ret e2)
+        (@induction motive v pv not block op ife loop lframe panic tuple arr call refS refM assign index enumerate get ret brk cont e1)
+        (@induction motive v pv not block op ife loop lframe panic tuple arr call refS refM assign index enumerate get ret brk cont e2)
   | .ife e1 e2 e3 =>
       ife e1 e2 e3
-        (@induction motive v pv not block op ife loop lframe panic tuple arr call refS refM assign index enumerate get ret e1)
-        (@induction motive v pv not block op ife loop lframe panic tuple arr call refS refM assign index enumerate get ret e2)
-        (@induction motive v pv not block op ife loop lframe panic tuple arr call refS refM assign index enumerate get ret e3)
+        (@induction motive v pv not block op ife loop lframe panic tuple arr call refS refM assign index enumerate get ret brk cont e1)
+        (@induction motive v pv not block op ife loop lframe panic tuple arr call refS refM assign index enumerate get ret brk cont e2)
+        (@induction motive v pv not block op ife loop lframe panic tuple arr call refS refM assign index enumerate get ret brk cont e3)
   | .loop lbl e' =>
     loop lbl e'
-      (@induction motive v pv not block op ife loop lframe panic tuple arr call refS refM assign index enumerate get ret e')
+      (@induction motive v pv not block op ife loop lframe panic tuple arr call refS refM assign index enumerate get ret brk cont e')
   | .lframe lbl e' =>
     lframe lbl e'
-      (@induction motive v pv not block op ife loop lframe panic tuple arr call refS refM assign index enumerate get ret e')
+      (@induction motive v pv not block op ife loop lframe panic tuple arr call refS refM assign index enumerate get ret brk cont e')
   | .panic => panic
-  | .tuple vs => tuple vs fun x _ => @induction motive v pv not block op ife loop lframe panic tuple arr call refS refM assign index enumerate get ret x
-  | .arr vs => arr vs fun x _ => @induction motive v pv not block op ife loop lframe panic tuple arr call refS refM assign index enumerate get ret x
-  | .call foo es => call foo es fun x _ => @induction motive v pv not block op ife loop lframe panic tuple arr call refS refM assign index enumerate get ret x
+  | .tuple vs => tuple vs fun x _ => @induction motive v pv not block op ife loop lframe panic tuple arr call refS refM assign index enumerate get ret brk cont x
+  | .arr vs => arr vs fun x _ => @induction motive v pv not block op ife loop lframe panic tuple arr call refS refM assign index enumerate get ret brk cont x
+  | .call foo es => call foo es fun x _ => @induction motive v pv not block op ife loop lframe panic tuple arr call refS refM assign index enumerate get ret brk cont x
   | .assign e1 e2 =>
       assign e1 e2
-        (@induction motive v pv not block op ife loop lframe panic tuple arr call refS refM assign index enumerate get ret e1)
-        (@induction motive v pv not block op ife loop lframe panic tuple arr call refS refM assign index enumerate get ret e2)
+        (@induction motive v pv not block op ife loop lframe panic tuple arr call refS refM assign index enumerate get ret brk cont e1)
+        (@induction motive v pv not block op ife loop lframe panic tuple arr call refS refM assign index enumerate get ret brk cont e2)
   | .index e1 e2 =>
       index e1 e2
-        (@induction motive v pv not block op ife loop lframe panic tuple arr call refS refM assign index enumerate get ret e1)
-        (@induction motive v pv not block op ife loop lframe panic tuple arr call refS refM assign index enumerate get ret e2)
+        (@induction motive v pv not block op ife loop lframe panic tuple arr call refS refM assign index enumerate get ret brk cont e1)
+        (@induction motive v pv not block op ife loop lframe panic tuple arr call refS refM assign index enumerate get ret brk cont e2)
   | .enumerate e1 n =>
       enumerate n e1
-        (@induction motive v pv not block op ife loop lframe panic tuple arr call refS refM assign index enumerate get ret e1)
+        (@induction motive v pv not block op ife loop lframe panic tuple arr call refS refM assign index enumerate get ret brk cont e1)
   | .get i => get i
-  | .ret e => ret e (@induction motive v pv not block op ife loop lframe panic tuple arr call refS refM assign index enumerate get ret e)
+  | .ret e => ret e (@induction motive v pv not block op ife loop lframe panic tuple arr call refS refM assign index enumerate get ret brk cont e)
+  | .brk lbl e => brk lbl e (@induction motive v pv not block op ife loop lframe panic tuple arr call refS refM assign index enumerate get ret brk cont e)
+  | .cont lbl => cont lbl
 
 namespace RExp
 
@@ -241,6 +251,11 @@ def isAssignExp (e : RExp) : Bool := e.isPlaceExp || match e with
 def isAssignVal (e : RExp) : Bool := e.isPlace || match e with
 | .tuple es => es.attach.all fun ⟨e', _⟩ => isAssignVal e'
 | .arr es => es.attach.all fun ⟨e', _⟩ => isAssignVal e'
+| _ => false
+
+def isBreakValOrContinue : RExp → Bool
+| .cont _ => true
+| .brk _ e => e.isValue
 | _ => false
 
 end RExp
@@ -283,6 +298,7 @@ def RExp.normalize (e : RExp) : RExp := match e with
   let es' := es.attach.map (fun ⟨e, _⟩ => e.normalize)
   .call foo es'
 | .ret e' => .ret e'.normalize
+| .brk lbl e' => .brk lbl e'.normalize
 | e => e
 end
 
@@ -317,6 +333,8 @@ def RExp.rename : RExp → RVar → RVar → RExp
 | .call foo es, x, y => .call foo (es.attach.map (fun ⟨e, _⟩ => e.rename x y))
 | .get i,_,_ => .get i
 | .ret e1, x, y => .ret (e1.rename x y)
+| .brk lbl e, x, y => .brk lbl (e.rename x y)
+| .cont lbl,_,_ => .cont lbl
 end
 
 @[simp] def RStmt.exprs : RStmt → List RExp
@@ -353,6 +371,8 @@ mutual
 | .call _ es => es.attach.all (fun ⟨e, _⟩ => e.wf)
 | .get _ => true
 | .ret e => e.wf
+| .brk _ e => e.wf
+| .cont _ => true
 end
 
 /--
@@ -398,6 +418,8 @@ mutual
 | .lframe _ e => e.getLoops
 | .call _ es => es.attach.flatMap (fun ⟨x,_⟩ => x.getLoops)
 | .ret e => e.getLoops
+| .brk _ e => e.getLoops
+| .cont _ => []
 end
 
 @[simp] def getLoopFromList (es : List RExp) (lbl : Label) : Option RExp :=

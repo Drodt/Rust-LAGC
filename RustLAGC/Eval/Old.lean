@@ -41,6 +41,8 @@ def eval (P : RProg) (σ : SymState) (e : RExp) : Set ContTr := match e with
   | .block (.decl x e :: s) e2 =>
     replaceCont (eval P σ e) (fun y => .block (.decl x y :: s) e2)
   | .block (.expr (.v _) :: s) e2 => {(singleton σ, ⟨.block s e2⟩)}
+  | .block (.expr (.brk lbl (.v vl)) :: s) e2 => {(singleton σ, ⟨.brk lbl (.v vl)⟩)}
+  | .block (.expr (.cont lbl) :: s) e2 => {(singleton σ, ⟨.cont lbl⟩)}
   | .block (.expr e1 :: s) e2 => replaceCont (eval P σ e1) (fun x => .block (.expr x :: s) e2)
   -- ref s
   | .refS (.x y) => {(singleton σ, ⟨ .v (.refS (Place.pV y) b) ⟩) | (b : BId) (_ : σ.containsBId b = false)}
@@ -91,7 +93,11 @@ def eval (P : RProg) (σ : SymState) (e : RExp) : Set ContTr := match e with
   -- loop
   | .loop lbl body => {(singleton σ, ⟨.lframe lbl body⟩)}
   | .lframe lbl (.v _) => {(singleton σ, ⟨(P.getLoop lbl).get!⟩)}
-  -- TODO: handle break/continue
+  | .lframe lbl (.brk lbl' (.v vl)) =>
+      if lbl == lbl'
+        then {(singleton σ, ⟨.v vl⟩)}
+        else {(singleton σ, ⟨.brk lbl' (.v vl)⟩)}
+  | .lframe lbl (.cont lbl') => {(singleton σ, ⟨(P.getLoop lbl').get!⟩)}
   | .lframe lbl e => replaceCont (eval P σ e) (.lframe lbl ·)
   -- panic
   | .panic => {([.event σ EventMarker.panicEv σ], ⟨ .v (.tuple []) ⟩)}
@@ -131,6 +137,8 @@ def eval (P : RProg) (σ : SymState) (e : RExp) : Set ContTr := match e with
   | .get i => {(SymTrace.compREvX σ i X, ⟨.x X⟩) | (X : LVar) (_ : ¬ X ∈ σ.dom)}
   | .ret (.v vl) => {(SymTrace.retEv σ vl, ⟨.unit⟩)}
   | .ret e => replaceCont (eval P σ e) .ret
+  | .brk lbl e => replaceCont (eval P σ e) (.brk lbl ·)
+  | _ => panic! "unreachable"
 termination_by e
 
 private abbrev σb : SymState := SymState.empty.insert "b" (SVal.val (.b false))

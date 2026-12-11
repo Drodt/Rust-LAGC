@@ -87,7 +87,7 @@ def nextExp (e : RExp) (stop : RExp → Bool) : RExp × HoleExp := match e with
       let (e'', he) := nextExp e RExp.isValue
       (e'', fun y => .block ((.decl x (he y)) :: s) e')
 | .block ((.expr e1) :: s) e2 =>
-  if e1.isValue
+  if e1.isValue ∨ e1.isBreakValOrContinue
     then (.block ((.expr e1) :: s) e2, id)
     else
       let (e'', he) := nextExp e1 RExp.isValue
@@ -110,9 +110,9 @@ def nextExp (e : RExp) (stop : RExp → Bool) : RExp × HoleExp := match e with
         (ae', (.assign · e) ∘ he)
 | .loop lbl body => (.loop lbl body, id)
 | .lframe lbl e =>
-  if e.isValue
+  if e.isValue ∨ e.isBreakValOrContinue
     then (.lframe lbl e, id)
-    else -- TODO: handle break/continue
+    else
       let (e', he) := nextExp e RExp.isValue
       (e', (.lframe lbl ·) ∘ he)
 | .panic => (.panic, id)
@@ -188,6 +188,13 @@ def nextExp (e : RExp) (stop : RExp → Bool) : RExp × HoleExp := match e with
     else
       let (e', he) := nextExp e1 RExp.isValue
       (e', (.ret ·) ∘ he)
+| .brk lbl e1 =>
+  if e1.isValue
+    then (.brk lbl e1, id)
+    else
+      let (e', he) := nextExp e1 RExp.isValue
+      (e', (.brk lbl ·) ∘ he)
+| .cont lbl => (.cont lbl, id)
 termination_by e
 
 /--
@@ -224,6 +231,8 @@ def evalBase (P : RProg) (σ : SymState) (e : RExp) : Set ContTr := match e with
   | .block [] (.v vl) => {(singleton σ, ⟨.v vl⟩)}
   | .block (.decl x (.v vl) :: s) e2 =>
     {([TraceElem.state σ, TraceElem.state (σ.insert x' (.val vl))], ⟨(RExp.block s e2).rename x x'⟩) | (x' : RVar) (_ : ¬(x' ∈ σ.dom))}
+  | .block (.expr (.brk lbl e1) :: s) e2 => {(singleton σ, ⟨.brk lbl e1⟩)}
+  | .block (.expr (.cont lbl) :: s) e2 => {(singleton σ, ⟨.cont lbl⟩)}
   | .block (.expr (.v _) :: s) e2 => {(singleton σ, ⟨.block s e2⟩)}
   | .refS (.x y) => {(singleton σ, ⟨ .v (.refS (Place.pV y) b) ⟩) | (b : BId) (_ : σ.containsBId b = false)}
   | .refM (.x y) => {(singleton σ, ⟨ .v (.refM (Place.pV y) b) ⟩) | (b : BId) (_ : σ.containsBId b = false)}
@@ -252,6 +261,11 @@ def evalBase (P : RProg) (σ : SymState) (e : RExp) : Set ContTr := match e with
   | .assign (.x y) (.v vl) => {([TraceElem.state σ, TraceElem.state (σ.insert y (.val vl))], ⟨ .unit ⟩)}
   | .loop lbl body => {(singleton σ, ⟨.lframe lbl body⟩)}
   | .lframe lbl (.v _) => {(singleton σ, ⟨(P.getLoop lbl).get!⟩)}
+  | .lframe lbl (.brk lbl' (.v vl)) =>
+      if lbl == lbl'
+        then {(singleton σ, ⟨.v vl⟩)}
+        else {(singleton σ, ⟨.brk lbl' (.v vl)⟩)}
+  | .lframe lbl (.cont lbl') => {(singleton σ, ⟨(P.getLoop lbl').get!⟩)}
   | .panic => {([.event σ EventMarker.panicEv σ], ⟨ .v (.tuple []) ⟩)}
   | .index (.v (.arr vs)) (.v (.z i)) =>
     if hi : i ≥ 0 ∧ vs.length > i

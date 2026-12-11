@@ -172,9 +172,11 @@ theorem eval_ife_of_not_isValue (P : RProg) (σ : SymState) (e1 e2 e3 : RExp) (h
     eval P σ (.ife e1 e2 e3) = replaceCont (eval P σ e1) (.ife · e2 e3) := by
   cases e1 <;> simp at h <;> rw [eval.eq_def]
 
-theorem eval_lframe_of_not_isValue (P : RProg) (σ : SymState) (lbl : Label) (e : RExp) (h : ¬ e.isValue) :
+theorem eval_lframe_of_not_isValueOrBreakOrCont (P : RProg) (σ : SymState) (lbl : Label) (e : RExp) (h : ¬ e.isValue) (h' : ¬ e.isBreakValOrContinue) :
     eval P σ (.lframe lbl e) = replaceCont (eval P σ e) (.lframe lbl ·) := by
-  cases e <;> simp at h <;> rw [eval.eq_def]
+  cases e with
+  | brk _ e1 => cases e1 <;> simp [RExp.isBreakValOrContinue] at h' <;> rw [eval.eq_def]
+  | _ => simp [RExp.isBreakValOrContinue] at h h' <;> rw [eval.eq_def]
 
 theorem eval_block_nil_of_not_isValue (P : RProg) (σ : SymState) (e : RExp) (h : ¬ e.isValue) :
     eval P σ (.block [] e) = replaceCont (eval P σ e) (.block [] ·) := by
@@ -185,9 +187,15 @@ theorem eval_block_decl_of_not_isValue (P : RProg) (σ : SymState) (x : RVar) (e
     eval P σ (.block (.decl x e :: s) e2) = replaceCont (eval P σ e) (fun y => .block (.decl x y :: s) e2) := by
   cases e <;> simp at h <;> rw [eval.eq_def]
 
-theorem eval_block_expr_of_not_isValue  (P : RProg) (σ : SymState) (e : RExp) (s : List RStmt) (e2 : RExp)
-    (h : ¬ e.isValue) :
+theorem eval_block_expr_of_not_isValueOrBreakOrCont (P : RProg) (σ : SymState) (e : RExp) (s : List RStmt)
+    (e2 : RExp) (h : ¬ e.isValue) (h' : ¬ e.isBreakValOrContinue) :
     eval P σ (.block (.expr e :: s) e2) = replaceCont (eval P σ e) (fun y => .block (.expr y :: s) e2) := by
+  cases e with
+  | brk _ e1 => cases e1 <;> simp [RExp.isBreakValOrContinue] at h' <;> rw [eval.eq_def]
+  | _ => simp [RExp.isBreakValOrContinue] at h h' <;> rw [eval.eq_def]
+
+theorem eval_brk_of_not_isValue (P : RProg) (σ : SymState) (lbl : Label) (e : RExp) (h : ¬ e.isValue) :
+    eval P σ (.brk lbl e) = replaceCont (eval P σ e) (.brk lbl ·) := by
   cases e <;> simp at h <;> rw [eval.eq_def]
 
 theorem eval_refS_of_not_isPlace (P : RProg) (σ : SymState) (e : RExp) (h : ¬ e.isPlace) :
@@ -374,7 +382,7 @@ theorem evalN_eq_nextExp (P : RProg) (σ : SymState) (e : RExp) (hwf : e.wf) :
 -/
 theorem eval_equiv (P : RProg) (σ : SymState) (e : RExp) (hEWF : e.wf) (hN : e.isNormalized) : eval P σ e = evalN P σ e := by
   match e with
-  | .v _ | .x _ | .panic | .loop _ _ =>
+  | .v _ | .x _ | .panic | .loop _ _ | .cont _ =>
     unfold eval evalN evalBase nextExp
     simp [*]
   | .not e1 =>
@@ -400,6 +408,19 @@ theorem eval_equiv (P : RProg) (σ : SymState) (e : RExp) (hEWF : e.wf) (hN : e.
       have h1 : nextExp (.ret e1) RExp.isValue = (e', .ret ∘ he) := by
         rw [nextExp]; simp_all
       rw [eval_ret_of_not_isValue P σ e1 hv, eval_equiv P σ e1 (by simp_all) hN1, evalN_hole P σ _ _ _ h1,
+        evalN_hole P σ e1 _ _ hn, replaceCont_comp]
+  | .brk lbl e1 =>
+    by_cases hv : e1.isValue
+    · obtain ⟨vl, rfl⟩ : ∃ vl, e1 = .v vl := by cases e1 <;> simp_all
+      -- `eval` evaluates the value (no step), `evalBase` has no case for `brk`: both are empty
+      unfold eval evalN evalBase nextExp
+      simp [RExp.isValue, RExp.asValue]
+      rw [eval.eq_def]; simp only [replaceCont, Set.image_empty]; rfl
+    · have hN1 : e1.isNormalized := by simpa [RExp.isNormalized, RExp.normalize] using hN
+      rcases hn : nextExp e1 RExp.isValue with ⟨e', he⟩
+      have h1 : nextExp (.brk lbl e1) RExp.isValue = (e', (.brk lbl ·) ∘ he) := by
+        rw [nextExp]; simp_all
+      rw [eval_brk_of_not_isValue P σ lbl e1 hv, eval_equiv P σ e1 (by simp_all) hN1, evalN_hole P σ _ _ _ h1,
         evalN_hole P σ e1 _ _ hn, replaceCont_comp]
   | .op e1 o e2 =>
     simp only [RExp.isNormalized, RExp.normalize, RExp.op.injEq, true_and, decide_eq_true_eq] at hN
@@ -438,10 +459,19 @@ theorem eval_equiv (P : RProg) (σ : SymState) (e : RExp) (hEWF : e.wf) (hN : e.
     · obtain ⟨vl, rfl⟩ : ∃ vl, e1 = .v vl := by cases e1 <;> simp_all
       unfold eval evalN evalBase nextExp
       simp
+    by_cases hb : e1.isBreakValOrContinue
+    · -- a `break` with a value or a `continue` reaching the loop frame
+      cases e1 <;> simp [RExp.isBreakValOrContinue] at hb
+      · rename_i e2
+        obtain ⟨vl, rfl⟩ : ∃ vl, e2 = .v vl := by cases e2 <;> simp_all
+        unfold eval evalN evalBase nextExp
+        simp [RExp.isBreakValOrContinue]
+      · unfold eval evalN evalBase nextExp
+        simp [RExp.isBreakValOrContinue]
     · rcases hn : nextExp e1 RExp.isValue with ⟨e', he⟩
       have h1 : nextExp (.lframe lbl e1) RExp.isValue = (e', (.lframe lbl ·) ∘ he) := by
         rw [nextExp]; simp_all
-      rw [eval_lframe_of_not_isValue P σ lbl e1 hv, eval_equiv P σ e1 (by simp_all) hN1,
+      rw [eval_lframe_of_not_isValueOrBreakOrCont P σ lbl e1 hv hb, eval_equiv P σ e1 (by simp_all) hN1,
         evalN_hole P σ _ _ _ h1, evalN_hole P σ e1 _ _ hn, replaceCont_comp]
   | .block [] e1 =>
     simp only [RExp.isNormalized, RExp.normalize, List.map_nil, RExp.block.injEq, true_and,
@@ -480,11 +510,20 @@ theorem eval_equiv (P : RProg) (σ : SymState) (e : RExp) (hEWF : e.wf) (hN : e.
     · obtain ⟨vl, rfl⟩ : ∃ vl, e0 = .v vl := by cases e0 <;> simp_all
       unfold eval evalN evalBase nextExp
       simp
+    by_cases hb : e0.isBreakValOrContinue
+    · -- a `break` with a value or a `continue` leaves the block
+      cases e0 <;> simp [RExp.isBreakValOrContinue] at hb
+      · rename_i e1
+        obtain ⟨vl, rfl⟩ : ∃ vl, e1 = .v vl := by cases e1 <;> simp_all
+        unfold eval evalN evalBase nextExp
+        simp [RExp.isBreakValOrContinue]
+      · unfold eval evalN evalBase nextExp
+        simp [RExp.isBreakValOrContinue]
     · rcases hn : nextExp e0 RExp.isValue with ⟨e', he⟩
       have h1 : nextExp (.block (.expr e0 :: s) e2) RExp.isValue
           = (e', fun y => .block (.expr (he y) :: s) e2) := by
         rw [nextExp]; simp_all
-      rw [eval_block_expr_of_not_isValue P σ e0 s e2 hv, eval_equiv P σ e0 (by simp_all) hN0,
+      rw [eval_block_expr_of_not_isValueOrBreakOrCont P σ e0 s e2 hv hb, eval_equiv P σ e0 (by simp_all) hN0,
         evalN_hole P σ _ _ _ h1, evalN_hole P σ e0 _ _ hn, replaceCont_comp]
       rfl
   | .tuple es =>
