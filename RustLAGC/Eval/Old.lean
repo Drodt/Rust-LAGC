@@ -138,6 +138,14 @@ def eval (P : RProg) (σ : SymState) (e : RExp) : Set ContTr := match e with
   | .ret (.v vl) => {(SymTrace.retEv σ vl, ⟨.unit⟩)}
   | .ret e => replaceCont (eval P σ e) .ret
   | .brk lbl e => replaceCont (eval P σ e) (.brk lbl ·)
+  | .tplField (.v (.tuple vs)) n =>
+    if hn : vs.length > n
+      then
+        let f : Fin vs.length := ⟨n, by omega⟩
+        {(singleton σ, ⟨.v (vs.get f)⟩)}
+      else panic! "malformed expression"
+  | .tplField (.v _) _ => panic! "malformed expression"
+  | .tplField e n => replaceCont (eval P σ e) (.tplField · n)
   | _ => panic! "unreachable"
 termination_by e
 

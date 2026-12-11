@@ -195,6 +195,12 @@ def nextExp (e : RExp) (stop : RExp → Bool) : RExp × HoleExp := match e with
       let (e', he) := nextExp e1 RExp.isValue
       (e', (.brk lbl ·) ∘ he)
 | .cont lbl => (.cont lbl, id)
+| .tplField e1 n =>
+  if e1.isValue
+    then (.tplField e1 n, id)
+    else
+      let (e', he) := nextExp e1 RExp.isValue
+      (e', (.tplField · n) ∘ he)
 termination_by e
 
 /--
@@ -279,6 +285,13 @@ def evalBase (P : RProg) (σ : SymState) (e : RExp) : Set ContTr := match e with
     | none => panic! "unreachable"
   | .get i => {(SymTrace.compREvX σ i X, ⟨.x X⟩) | (X : LVar) (_ : ¬X ∈ σ.dom)}
   | .ret (.v vl) => {(SymTrace.retEv σ vl, ⟨.unit⟩)}
+  | .tplField (.v (.tuple vs)) n =>
+    if hn : vs.length > n
+      then
+        let f : Fin vs.length := ⟨n, by omega⟩
+        {(singleton σ, ⟨.v (vs.get f)⟩)}
+      else panic! "malformed expression"
+  | .tplField (.v _) _ => panic! "malformed expression"
   | _ => panic! "unreachable"
 
 def evalN (P : RProg) (σ : SymState) (e : RExp) : Set ContTr :=
