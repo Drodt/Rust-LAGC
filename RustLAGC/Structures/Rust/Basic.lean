@@ -382,6 +382,9 @@ def RExp.rename : RExp → RVar → RVar → RExp
 | .mtch e arms, x, y => .mtch (e.rename x y) (arms.map (RArm.rename · x y))
 end
 
+@[simp] def RExp.renameAll (e : RExp) (xs : List (LVar × LVar)) : RExp :=
+  xs.foldl (fun e' xy => e'.rename xy.1 xy.2) e
+
 @[simp] def RStmt.exprs : RStmt → List RExp
 | .decl _ e => [e]
 | .expr e => [e]

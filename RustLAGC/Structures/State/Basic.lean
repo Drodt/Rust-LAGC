@@ -49,6 +49,9 @@ namespace SymState
 @[simp] def dom (σ : SymState) : List LVar :=
   σ.list.toList.map fun x => x.fst
 
+@[simp] def introSymVars (σ : SymState) (Xs : List LVar) : SymState :=
+  Xs.foldl (fun σ => fun X => σ.updateVar X SVal.sym) σ
+
 @[simp] def range (σ : SymState) : List SVal :=
   σ.list.toList.map fun x => x.snd
 

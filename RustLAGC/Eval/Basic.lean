@@ -371,6 +371,9 @@ def decompose (e : RExp) : RExp × HoleExp :=
         ((decompose e').1, he ∘ (decompose e').2)
 termination_by sizeOf e
 
+def evalFn (σ : SymState) (foo : RFunc) : Set ContTr :=
+  {(SymTrace.invREvX σ foo.iden i Xs, ⟨foo.exp.renameAll (foo.par.zip Xs)⟩) | (i : CId) (Xs : List LVar) (_ : Xs.length == foo.par.length) (_ : Xs.all (¬σ.dom.contains ·))}
+
 section Examples
 
 /-- `replaceCont` maps a singleton set of continuation traces to a singleton. -/
