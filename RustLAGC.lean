@@ -12,6 +12,7 @@ import RustLAGC.Structures.Trace.Lemmas
 import RustLAGC.Eval.Basic
 import RustLAGC.Eval.Old
 import RustLAGC.Eval.Lemmas
+import RustLAGC.Wf.Basic
 
 open SVal
 open SymState
