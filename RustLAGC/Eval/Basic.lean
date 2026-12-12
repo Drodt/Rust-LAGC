@@ -341,7 +341,7 @@ def evalBase (P : RProg) (σ : SymState) (e : RExp) : Set ContTr := match e with
   | _ => panic! "unreachable"
 
 -- (6)
-def evalN (P : RProg) (σ : SymState) (e : RExp) : Set ContTr :=
+def eval (P : RProg) (σ : SymState) (e : RExp) : Set ContTr :=
   match h : nextExp e RExp.isValue with
   | (e', he) =>
     if hid : e' = e
@@ -351,7 +351,7 @@ def evalN (P : RProg) (σ : SymState) (e : RExp) : Set ContTr :=
           have := (nextExp_sizeOf e RExp.isValue).2
           rw [h] at this
           exact this.resolve_left hid
-        replaceCont (evalN P σ e') he
+        replaceCont (eval P σ e') he
 termination_by sizeOf e
 
 /--
@@ -418,36 +418,36 @@ private abbrev P1 : RProg :=
     )
 
 -- Example 3.2
-example : evalN P0 σb (.x "b") = {(singleton σb, ⟨ .v (.b false) ⟩)} := by
-  rw [evalN]; simp [nextExp]; rfl
-example : evalN P0 σb (.not (.v (.b false))) = {(singleton σb, ⟨ .v (.b true) ⟩)} := by
-  rw [evalN]; simp [nextExp, evalBase, RExp.isValue, RExp.asValue]
-example : evalN P0 σb (.not (.x "b")) = {(singleton σb, ⟨ .not (.v (.b false)) ⟩)} := by
-  rw [evalN]; simp [nextExp, RExp.isValue, RExp.asValue]
-  rw [evalN]; simp only [nextExp, dite_true]; simp [evalBase]; rfl
+example : eval P0 σb (.x "b") = {(singleton σb, ⟨ .v (.b false) ⟩)} := by
+  rw [eval]; simp [nextExp]; rfl
+example : eval P0 σb (.not (.v (.b false))) = {(singleton σb, ⟨ .v (.b true) ⟩)} := by
+  rw [eval]; simp [nextExp, evalBase, RExp.isValue, RExp.asValue]
+example : eval P0 σb (.not (.x "b")) = {(singleton σb, ⟨ .not (.v (.b false)) ⟩)} := by
+  rw [eval]; simp [nextExp, RExp.isValue, RExp.asValue]
+  rw [eval]; simp only [nextExp, dite_true]; simp [evalBase]; rfl
 
 -- Example 3.3
-example : evalN P0 (SymState.empty.insert "arr" (SVal.val (.arr [.z 8, .z 8, .z 8]))) (.refM (.x "arr"))
+example : eval P0 (SymState.empty.insert "arr" (SVal.val (.arr [.z 8, .z 8, .z 8]))) (.refM (.x "arr"))
     = {(singleton (SymState.empty.insert "arr" (SVal.val (.arr [.z 8, .z 8, .z 8]))),
         ⟨ .v (.refM (Place.pV "arr") b) ⟩) | (b : BId)} := by
-  rw [evalN]; simp [nextExp, RExp.isPlace, evalBase, SVal.containsBId, Val.containsBId]
+  rw [eval]; simp [nextExp, RExp.isPlace, evalBase, SVal.containsBId, Val.containsBId]
 
 -- Example 3.4
-example : evalN P0 σb (.assign (.x "c") (.not (.x "b")))
+example : eval P0 σb (.assign (.x "c") (.not (.x "b")))
     = {(singleton σb, ⟨ .assign (.x "c") (.not (.v (.b false))) ⟩)} := by
-  rw [evalN]; simp [nextExp, RExp.isValue, RExp.asValue]
-  rw [evalN]; simp only [nextExp]; simp [evalBase]; rfl
-example : evalN P0 σb (.assign (.x "c") (.not (.v (.b false))))
+  rw [eval]; simp [nextExp, RExp.isValue, RExp.asValue]
+  rw [eval]; simp only [nextExp]; simp [evalBase]; rfl
+example : eval P0 σb (.assign (.x "c") (.not (.v (.b false))))
     = {(singleton σb, ⟨ .assign (.x "c") (.v (.b true)) ⟩)} := by
-  rw [evalN]; simp [nextExp, RExp.isValue, RExp.asValue]
-  rw [evalN]; simp only [nextExp]; simp [evalBase, RExp.isValue, RExp.asValue]
-example : evalN P0 σb (.assign (.x "c") (.v (.b true)))
+  rw [eval]; simp [nextExp, RExp.isValue, RExp.asValue]
+  rw [eval]; simp only [nextExp]; simp [evalBase, RExp.isValue, RExp.asValue]
+example : eval P0 σb (.assign (.x "c") (.v (.b true)))
     = {([TraceElem.state σb, TraceElem.state (σb.insert "c" (.val (.b true)))], ⟨ RExp.unit ⟩)} := by
-  rw [evalN]; simp [nextExp, evalBase, RExp.isValue, RExp.asValue, RExp.isAssignVal, RExp.isPlace]
+  rw [eval]; simp [nextExp, evalBase, RExp.isValue, RExp.asValue, RExp.isAssignVal, RExp.isPlace]
 
 -- Example 3.5
 private abbrev σ3 := SymState.empty.insert "n" (SVal.val (.z 4))
-example : evalN P1 σ3 (.ife (.op (.x "n") .le (.v (.z 1)))
+example : eval P1 σ3 (.ife (.op (.x "n") .le (.v (.z 1)))
               (.v (.z 1))
               (.block
                 [
@@ -467,9 +467,9 @@ example : evalN P1 σ3 (.ife (.op (.x "n") .le (.v (.z 1)))
                 (.op (.x "left") .mul (.x "right"))
               )
             ⟩)} := by
-  rw [evalN]; simp [nextExp, RExp.isValue, RExp.asValue]
-  rw [evalN]; simp [nextExp, evalBase, SVal.asVal!, SVal.asVal]
-example : evalN P1 σ3 (.ife (.op (.v (.z 4)) .le (.v (.z 1)))
+  rw [eval]; simp [nextExp, RExp.isValue, RExp.asValue]
+  rw [eval]; simp [nextExp, evalBase, SVal.asVal!, SVal.asVal]
+example : eval P1 σ3 (.ife (.op (.v (.z 4)) .le (.v (.z 1)))
               (.v (.z 1))
               (.block
                 [
@@ -489,9 +489,9 @@ example : evalN P1 σ3 (.ife (.op (.v (.z 4)) .le (.v (.z 1)))
                 (.op (.x "left") .mul (.x "right"))
               )
             ⟩)} := by
-  rw [evalN]; simp [nextExp, RExp.isValue, RExp.asValue]
-  rw [evalN]; simp [nextExp, evalBase]
-example : evalN P1 σ3 (.ife (.v (.b false))
+  rw [eval]; simp [nextExp, RExp.isValue, RExp.asValue]
+  rw [eval]; simp [nextExp, evalBase]
+example : eval P1 σ3 (.ife (.v (.b false))
               (.v (.z 1))
               (.block
                 [
@@ -508,7 +508,7 @@ example : evalN P1 σ3 (.ife (.v (.b false))
                 ]
                 (.op (.x "left") .mul (.x "right"))
             ⟩)} := by
-  rw [evalN]; simp [nextExp, RExp.isValue, RExp.asValue]
+  rw [eval]; simp [nextExp, RExp.isValue, RExp.asValue]
   rw [evalBase]
 
 -- Example 3.6: TODO
