@@ -18,7 +18,11 @@ abbrev RVar := String
 
 inductive CId where
   | mk : Nat → CId
-deriving instance BEq, DecidableEq, ReflBEq, LawfulBEq, Repr for CId
+deriving instance BEq, DecidableEq, ReflBEq, LawfulBEq for CId
+
+instance : Repr CId where
+  reprPrec i p := match i with
+  | ⟨n⟩ => reprPrec n p
 
 /--
   Enum of allowed operations in Rust

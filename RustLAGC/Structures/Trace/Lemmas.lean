@@ -77,19 +77,43 @@ theorem ConcrMap.applyOnTrace_allStatesAgree (ρ : ConcrMap) (τ : SymTrace) (hF
   have h := List.isEmpty_iff.mp (applyOnTr_symb_isEmpty ρ τ hFor)
   simp [-applyOnTrace, -SymTrace.symb, h]
 
+theorem ConcrMap.applyOnEvPar_eq_var (ρ : ConcrMap) (ep : EvPar) (x : LVar)
+    (h : ρ.applyOnEvPar ep = .var x) : ep = .var x ∧ ¬ρ.contains x := by
+  cases ep with
+  | val v => simp at h
+  | var y =>
+    cases hf : ρ.find? y with
+    | some v => simp only [applyOnEvPar, hf] at h; cases h
+    | none =>
+      simp only [applyOnEvPar, hf, EvPar.var.injEq] at h
+      subst h
+      refine ⟨rfl, fun hc => ?_⟩
+      simp at hf hc
+      obtain ⟨b, hm⟩ := hc
+      exact hf y b hm rfl
+
 theorem ConcrMap.mem_vars_applyOnEvent (ρ : ConcrMap) (ev : EventMarker) (x : LVar)
     (h : x ∈ (ρ.applyOnEvent ev).vars) : x ∈ ev.vars ∧ ¬ρ.contains x := by
-  simp only [applyOnEvent, EventMarker.vars, List.mem_filterMap, List.mem_map] at h ⊢
-  obtain ⟨_, ⟨e, he, rfl⟩, hx⟩ := h
-  rcases e with y | v
-  · cases hf : ρ.find? y <;> simp only [hf] at hx <;> cases hx
-    refine ⟨⟨_, he, rfl⟩, fun hc => ?_⟩
-    obtain ⟨v, hv⟩ : ∃ v, (x, v) ∈ ρ.toList := by simpa using hc
-    simp at hf
-    exact hf x v hv rfl
-  · simp at hx
-  · simp at hx
-  · simp at hx
+  cases ev with
+  | panicEv | invEv | retEv => simp at h
+  | invREv foo i eps =>
+    simp only [applyOnEvent, EventMarker.vars, List.mem_filterMap, List.mem_map] at h ⊢
+    obtain ⟨_, ⟨ep, hep, rfl⟩, hx⟩ := h
+    split at hx
+    · rename_i y hy
+      cases hx
+      obtain ⟨rfl, hnc⟩ := ρ.applyOnEvPar_eq_var ep x hy
+      exact ⟨⟨_, hep, rfl⟩, hnc⟩
+    · cases hx
+  | compREv i ep =>
+    simp only [applyOnEvent, EventMarker.vars] at h ⊢
+    split at h
+    · rename_i y hy
+      simp only [List.mem_singleton] at h
+      subst h
+      obtain ⟨rfl, hnc⟩ := ρ.applyOnEvPar_eq_var ep x hy
+      exact ⟨by simp, hnc⟩
+    · simp at h
 
 theorem SymTrace.mem_symb (τ : SymTrace) (x : LVar) (h : x ∈ τ.symb) :
     ∃ σ ∈ τ.states, (x, sym) ∈ σ.toList := by

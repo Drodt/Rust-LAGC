@@ -23,8 +23,6 @@ open SVal
 inductive EvPar where
   | var : LVar → EvPar
   | val : Val → EvPar
-  | cid : CId → EvPar
-  | fn : String → EvPar
 
 deriving instance BEq for EvPar
 
@@ -32,38 +30,48 @@ instance : Repr EvPar where
   reprPrec p _ := match p with
   | .var x => repr x
   | .val v => repr v
-  | .cid i => repr i
-  | .fn foo => repr foo
 
 /--
   Def. 2.4. Inductive type of event markers
 -/
-structure EventMarker where
-  name : String
-  params : List EvPar
+inductive EventMarker where
+| panicEv : EventMarker
+| invEv : String → CId → List Val → EventMarker
+| invREv : String → CId → List EvPar → EventMarker
+| retEv : Val → EventMarker
+| compREv : CId → EvPar → EventMarker
+deriving Inhabited
 
-@[simp] def EventMarker.panicEv := EventMarker.mk "panicEv" []
+@[simp] def EventMarker.invREvC (foo : String) (i : CId) (args : List Val)
+  := EventMarker.invREv foo i (args.map .val)
 
-@[simp] def EventMarker.invEv (foo : String) (i : CId) (args : List Val) := EventMarker.mk "invEv" ([.fn foo] ++ [.cid i] ++ args.map .val)
+@[simp] def EventMarker.invREvX (foo : String) (i : CId) (args : List LVar)
+  := EventMarker.invREv foo i (args.map .var)
 
-@[simp] def EventMarker.invREv (foo : String) (i : CId) (args : List Val) := EventMarker.mk "invREv" ([.fn foo] ++ [.cid i] ++ args.map .val)
+@[simp] def EventMarker.compREvC (i : CId) (v : Val)
+  := EventMarker.compREv i (.val v)
 
-@[simp] def EventMarker.invREvX (foo : String) (i : CId) (args : List LVar) := EventMarker.mk "invREv" ([.fn foo] ++ [.cid i] ++ args.map .var)
-
-@[simp] def EventMarker.retEv (v : Val) := EventMarker.mk "retEv" [.val v]
-
-@[simp] def EventMarker.compREv (i : CId) (v : Val) := EventMarker.mk "compREv" ([.cid i] ++ [.val v])
-
-@[simp] def EventMarker.compREvX (i : CId) (X : LVar) := EventMarker.mk "compREv" ([.cid i] ++ [.var X])
+@[simp] def EventMarker.compREvX (i : CId) (X : LVar)
+  := EventMarker.compREv i (.var X)
 
 @[simp] def EventMarker.vars (ev : EventMarker) : List LVar := match ev with
-| mk _ eps => eps.filterMap (fun ep => match ep with
+| .panicEv | .invEv _ _ _ | retEv _ => []
+| .invREv _ _ eps => eps.filterMap (fun ep => match ep with
   | EvPar.var x => some x
   | _ => none
-)
+  )
+| .compREv _ ep => match ep with
+  | EvPar.var x => [x]
+  | _ => []
 
 instance : Repr EventMarker where
-  reprPrec ev _ := ev.name ++ repr ev.params
+  reprPrec ev _ := match ev with
+  | .panicEv => "panicEv()"
+  | .invEv foo i eps => "invEv" ++ Format.paren (Format.joinSep ([repr foo, repr i] ++ eps.map repr) ", ")
+  | .invREv foo i eps => "invREv" ++ Format.paren (Format.joinSep ([repr foo, repr i] ++ eps.map repr) ", ")
+  | .retEv v => "retEv" ++ Format.paren (repr v)
+  | .compREv i ep => "compREv" ++ Format.paren (Format.joinSep ([repr i, repr ep]) ", ")
+
 
 deriving instance BEq for EventMarker
 
@@ -110,6 +118,22 @@ open EventMarker
 
 @[simp] def SymTrace.compREvX (σ : SymState) (i : CId) (X : LVar) : SymTrace := [.event σ (EventMarker.compREvX i X) (σ.updateVar X .sym)]
 
+@[simp] def SymTrace.last? (τ : SymTrace) : Option SymState :=
+  match τ.getLast? with
+  | some (.state σ) => some σ
+  | some (.event _ _ σ) => some σ
+  | none => none
+
+@[simp] def SymTrace.last! (τ : SymTrace) : SymState := τ.last?.get!
+
+@[simp] def SymTrace.lastEv? (τ : SymTrace) : Option EventMarker :=
+  match τ with
+  | [] => none
+  | [.event _ ev _] => some ev
+  | _ :: τ' => SymTrace.lastEv? τ'
+
+@[simp] def SymTrace.lastEv! (τ : SymTrace) : EventMarker := τ.lastEv?.get!
+
 /-
   Symbolic chop; stitching together two traces
 -/
@@ -141,9 +165,9 @@ inductive varSym : Prop
 inductive evSym  : Prop
 inductive exten  : Prop
 
--- Example 2.5
+-- Example 2.5 (We fix the kind of event markers above, so we use `compREv` for `ev_0` here)
 private def σ0: SymState := ⟨[("X", sym), ("y", val (Val.b false))].toAssocList, by decide⟩
-#check [TraceElem.event σ0 ⟨"ev₀", [EvPar.var "X"]⟩ (σ0.updateVar "y" (val (Val.b true)))]
+#eval [TraceElem.event σ0 (.compREv ⟨0⟩ (.var "X")) (σ0.updateVar "y" (val (Val.b true)))]
 
 -- Other examples
 -- Empty trace
@@ -195,15 +219,18 @@ theorem applyOnState_noDups (ρ : ConcrMap) (σ : SymState) :
 private def ρ0 : ConcrMap := ⟨[("X", Val.z 3)].toAssocList, by decide⟩
 #eval applyOnState ρ0 σ0
 
+@[simp] def applyOnEvPar (ρ : ConcrMap) (ep : EvPar) : EvPar := match ep with
+| .val v => .val v
+| .var x => match ρ.find? x with
+  | some v => .val v
+  | none => .var x
+
 -- Def. 2.8.
 @[simp] def applyOnEvent (ρ : ConcrMap) (ev : EventMarker) : EventMarker :=
-  (.mk ev.1
-      (ev.2.map (fun e => match e with
-        | EvPar.var x => if let some v := ρ.find? x
-            then EvPar.val v
-            else e
-        | _ => e
-        )))
+match ev with
+| .invREv foo i eps => .invREv foo i (eps.map ρ.applyOnEvPar)
+| .compREv i ep => .compREv i (ρ.applyOnEvPar ep)
+| ev => ev
 
 -- Def. 2.8.
 @[simp] def applyOnTraceElem (ρ : ConcrMap) (te : _root_.TraceElem) : _root_.TraceElem := match te with
@@ -299,8 +326,8 @@ end SymTrace
 @[simp] def ConcrMap.isForTr (ρ : ConcrMap) (τ : SymTrace) : Bool :=
   τ.states.all ρ.isFor
 
--- Example 2.9
-private abbrev τ0 : SymTrace := [.event σ0 ⟨"ev0", [.var "X"]⟩ (σ0.updateVar "y" (val (Val.b true)))]
+-- Example 2.9 (same alteration as for example 2.8)
+private abbrev τ0 : SymTrace := [.event σ0 (.compREv ⟨0⟩ (.var "X")) (σ0.updateVar "y" (val (Val.b true)))]
 #eval τ0
 example : ¬τ0.isConcrete := by decide
 private def ρ0 : ConcrMap := ⟨[("X", Val.z 3)].toAssocList, by decide⟩

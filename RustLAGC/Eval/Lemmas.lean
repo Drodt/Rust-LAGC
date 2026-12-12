@@ -359,7 +359,7 @@ theorem nextExp_idem (e : RExp) (stop : RExp → Bool) (hs : stop = RExp.isValue
     first
     | (simp_all; done)
     | (rw [nextExp]; simp_all)
-    | (exfalso; simp_all [RExp.isAssignExp_eq_isAssignVal, RExp.isPlaceExp_eq_isPlace]; done)
+    | (exfalso; simp_all [RExp.isAssignExp_eq_isAssignVal]; done)
     | (dsimp only; rw [nextExp])
 
 /-- For well-formed expressions, `decompose` is just `nextExp` with `stop = isValue`. -/
@@ -626,9 +626,8 @@ theorem eval_equiv (P : RProg) (σ : SymState) (e : RExp) (hEWF : e.wf) (hN : e.
       by_cases ha : ae.isAssignVal
       · cases ae with
         | x y =>
-          have hx : (RExp.x y).isAssignVal = true := by rw [RExp.isAssignVal.eq_def]; rfl
           unfold evalOld eval evalBase nextExp
-          simp [hx]
+          simp
         | tuple es | arr es =>
           -- destructuring assignment: both `eval` and `eval` panic
           rw [eval]
