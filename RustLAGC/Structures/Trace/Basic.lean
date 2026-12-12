@@ -101,14 +101,14 @@ open EventMarker
 /--
   Singleton trace
 -/
-def SymTrace.singleton (s : SymState) : SymTrace := [ TraceElem.state s ]
+@[simp] def SymTrace.singleton (s : SymState) : SymTrace := [ TraceElem.state s ]
 
-def SymTrace.retEv (σ : SymState) (v : Val) : SymTrace := [.event σ (EventMarker.retEv v) σ]
+@[simp] def SymTrace.retEv (σ : SymState) (v : Val) : SymTrace := [.event σ (EventMarker.retEv v) σ]
 
-def SymTrace.invREvX (σ : SymState) (foo : String) (i : CId) (args : List RVar) : SymTrace :=
+@[simp] def SymTrace.invREvX (σ : SymState) (foo : String) (i : CId) (args : List RVar) : SymTrace :=
   [.event σ (EventMarker.invREvX foo i args) (σ.introSymVars args)]
 
-def SymTrace.compREvX (σ : SymState) (i : CId) (X : LVar) : SymTrace := [.event σ (EventMarker.compREvX i X) (σ.updateVar X .sym)]
+@[simp] def SymTrace.compREvX (σ : SymState) (i : CId) (X : LVar) : SymTrace := [.event σ (EventMarker.compREvX i X) (σ.updateVar X .sym)]
 
 /-
   Symbolic chop; stitching together two traces

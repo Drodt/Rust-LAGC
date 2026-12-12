@@ -269,11 +269,11 @@ namespace RExp
 
 @[simp] def isValue (e : RExp) : Bool := e.asValue.isSome
 
-def isPlaceExp (e : RExp) : Bool := match e with
+@[simp] def isPlaceExp (e : RExp) : Bool := match e with
 | .x _ => true
 | _ => false
 
-def isPlace (e : RExp) : Bool := match e with
+@[simp] def isPlace (e : RExp) : Bool := match e with
 | .x _ => true
 | _ => false
 
@@ -281,17 +281,17 @@ def isPlace (e : RExp) : Bool := match e with
   Expressions that may appear on the left of an assignment: places, and tuples/arrays of them.
   `es.attach` gives each recursive call the proof `e ∈ es`, which Lean needs for termination.
 -/
-def isAssignExp (e : RExp) : Bool := e.isPlaceExp || match e with
+@[simp] def isAssignExp (e : RExp) : Bool := e.isPlaceExp || match e with
 | .tuple es => es.attach.all fun ⟨e', _⟩ => isAssignExp e'
 | .arr es => es.attach.all fun ⟨e', _⟩ => isAssignExp e'
 | _ => false
 
-def isAssignVal (e : RExp) : Bool := e.isPlace || match e with
+@[simp] def isAssignVal (e : RExp) : Bool := e.isPlace || match e with
 | .tuple es => es.attach.all fun ⟨e', _⟩ => isAssignVal e'
 | .arr es => es.attach.all fun ⟨e', _⟩ => isAssignVal e'
 | _ => false
 
-def isBreakValOrContinue : RExp → Bool
+@[simp] def isBreakValOrContinue : RExp → Bool
 | .cont _ => true
 | .brk _ e => e.isValue
 | _ => false

@@ -167,11 +167,11 @@ private abbrev P0 : RProg := RProg.prog [] (RFunc.func "main" [] (.panic))
 
 -- Example 3.2
 example : evalOld P0 σb (.x "b") = {(singleton σb, ⟨ .v (.b false) ⟩)} := by
-  simp [evalOld]; rfl
+  simp [evalOld]
 example : evalOld P0 σb (.not (.v (.b false))) = {(singleton σb, ⟨ .v (.b true) ⟩)} := by
   simp [evalOld]
 example : evalOld P0 σb (.not (.x "b")) = {(singleton σb, ⟨ .not (.v (.b false)) ⟩)} := by
-  simp [evalOld]; rfl
+  simp [evalOld]
 
 -- Example 3.3
 example : evalOld P0 (SymState.empty.insert "arr" (SVal.val (.arr [.z 8, .z 8, .z 8]))) (.refM (.x "arr"))
@@ -182,7 +182,7 @@ example : evalOld P0 (SymState.empty.insert "arr" (SVal.val (.arr [.z 8, .z 8, .
 -- Example 3.4
 example : evalOld P0 σb (.assign (.x "c") (.not (.x "b")))
     = {(singleton σb, ⟨ .assign (.x "c") (.not (.v (.b false))) ⟩)} := by
-  simp [evalOld]; rfl
+  simp [evalOld]
 example : evalOld P0 σb (.assign (.x "c") (.not (.v (.b false))))
     = {(singleton σb, ⟨ .assign (.x "c") (.v (.b true)) ⟩)} := by
   simp [evalOld]

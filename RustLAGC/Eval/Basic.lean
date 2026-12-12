@@ -381,14 +381,17 @@ section Examples
     replaceCont {c} m = {(c.1, ⟨ m c.2.expr ⟩)} := by
   simp [replaceCont]
 
-private abbrev σb : SymState := SymState.empty.insert "b" (SVal.val (.b false))
+private abbrev σ0 : SymState := SymState.empty
+private abbrev σ1 : SymState := σ0.insert "b" (SVal.val (.b false))
+private abbrev σ2 : SymState := σ1.insert "c" (SVal.val (.b true))
+private abbrev σ3 : SymState := σ2.insert "f" (SVal.val (.z 24))
+private abbrev σ4 : SymState := σ3.insert "arr" (SVal.val (.arr [.z 8, .z 8, .z 8]))
+
 
 private abbrev P0 : RProg := RProg.prog [] (RFunc.func "main" [] (.panic))
 
 -- Example 3.1; TODO: add `set_all`
-private abbrev P1 : RProg :=
-  RProg.prog
-    [RFunc.func "fac" ["n"]
+private abbrev fnFac : RFunc := RFunc.func "fac" ["n"]
       (.block
         [.expr
           (.ret
@@ -407,7 +410,9 @@ private abbrev P1 : RProg :=
         ]
         .unit
       )
-    ]
+private abbrev P1 : RProg :=
+  RProg.prog
+    [fnFac]
     (RFunc.func "main" []
       (.block
         [
@@ -421,36 +426,36 @@ private abbrev P1 : RProg :=
     )
 
 -- Example 3.2
-example : eval P0 σb (.x "b") = {(singleton σb, ⟨ .v (.b false) ⟩)} := by
+example : eval P0 σ1 (.x "b") = {(singleton σ1, ⟨ .v (.b false) ⟩)} := by
   rw [eval]; simp [nextExp]; rfl
-example : eval P0 σb (.not (.v (.b false))) = {(singleton σb, ⟨ .v (.b true) ⟩)} := by
-  rw [eval]; simp [nextExp, evalBase, RExp.isValue, RExp.asValue]
-example : eval P0 σb (.not (.x "b")) = {(singleton σb, ⟨ .not (.v (.b false)) ⟩)} := by
-  rw [eval]; simp [nextExp, RExp.isValue, RExp.asValue]
-  rw [eval]; simp only [nextExp, dite_true]; simp [evalBase]; rfl
+example : eval P0 σ1 (.not (.v (.b false))) = {(singleton σ1, ⟨ .v (.b true) ⟩)} := by
+  rw [eval]; simp [nextExp, evalBase]
+example : eval P0 σ1 (.not (.x "b")) = {(singleton σ1, ⟨ .not (.v (.b false)) ⟩)} := by
+  rw [eval]; simp [nextExp]
+  rw [eval]; simp only [nextExp, dite_true]; simp [evalBase]
 
 -- Example 3.3
 example : eval P0 (SymState.empty.insert "arr" (SVal.val (.arr [.z 8, .z 8, .z 8]))) (.refM (.x "arr"))
     = {(singleton (SymState.empty.insert "arr" (SVal.val (.arr [.z 8, .z 8, .z 8]))),
         ⟨ .v (.refM (Place.pV "arr") b) ⟩) | (b : BId)} := by
-  rw [eval]; simp [nextExp, RExp.isPlace, evalBase, SVal.containsBId, Val.containsBId]
+  rw [eval]; simp [nextExp, RExp.isPlace, evalBase]
 
 -- Example 3.4
-example : eval P0 σb (.assign (.x "c") (.not (.x "b")))
-    = {(singleton σb, ⟨ .assign (.x "c") (.not (.v (.b false))) ⟩)} := by
-  rw [eval]; simp [nextExp, RExp.isValue, RExp.asValue]
-  rw [eval]; simp only [nextExp]; simp [evalBase]; rfl
-example : eval P0 σb (.assign (.x "c") (.not (.v (.b false))))
-    = {(singleton σb, ⟨ .assign (.x "c") (.v (.b true)) ⟩)} := by
-  rw [eval]; simp [nextExp, RExp.isValue, RExp.asValue]
-  rw [eval]; simp only [nextExp]; simp [evalBase, RExp.isValue, RExp.asValue]
-example : eval P0 σb (.assign (.x "c") (.v (.b true)))
-    = {([TraceElem.state σb, TraceElem.state (σb.insert "c" (.val (.b true)))], ⟨ RExp.unit ⟩)} := by
-  rw [eval]; simp [nextExp, evalBase, RExp.isValue, RExp.asValue, RExp.isAssignVal, RExp.isPlace]
+example : eval P0 σ1 (.assign (.x "c") (.not (.x "b")))
+    = {(singleton σ1, ⟨ .assign (.x "c") (.not (.v (.b false))) ⟩)} := by
+  rw [eval]; simp [nextExp, *]
+  rw [eval]; simp only [nextExp]; simp [evalBase]
+example : eval P0 σ1 (.assign (.x "c") (.not (.v (.b false))))
+    = {(singleton σ1, ⟨ .assign (.x "c") (.v (.b true)) ⟩)} := by
+  rw [eval]; simp [nextExp, *]
+  rw [eval]; simp only [nextExp]; simp [evalBase]
+example : eval P0 σ1 (.assign (.x "c") (.v (.b true)))
+    = {([TraceElem.state σ1, TraceElem.state (σ1.insert "c" (.val (.b true)))], ⟨ RExp.unit ⟩)} := by
+  rw [eval]; simp [nextExp, evalBase]
 
 -- Example 3.5
-private abbrev σ3 := SymState.empty.insert "n" (SVal.val (.z 4))
-example : eval P1 σ3 (.ife (.op (.x "n") .le (.v (.z 1)))
+private abbrev σ5 := SymState.empty.insert "n" (SVal.val (.z 4))
+example : eval P1 σ5 (.ife (.op (.x "n") .le (.v (.z 1)))
               (.v (.z 1))
               (.block
                 [
@@ -459,7 +464,7 @@ example : eval P1 σ3 (.ife (.op (.x "n") .le (.v (.z 1)))
                 ]
                 (.op (.x "left") .mul (.x "right"))
               )
-            ) = {(singleton σ3, ⟨.ife
+            ) = {(singleton σ5, ⟨.ife
               (.op (.v (.z 4)) .le (.v (.z 1)))
               (.v (.z 1))
               (.block
@@ -470,8 +475,8 @@ example : eval P1 σ3 (.ife (.op (.x "n") .le (.v (.z 1)))
                 (.op (.x "left") .mul (.x "right"))
               )
             ⟩)} := by
-  rw [eval]; simp [nextExp, RExp.isValue, RExp.asValue]
-  rw [eval]; simp [nextExp, evalBase, SVal.asVal!, SVal.asVal]
+  rw [eval]; simp [nextExp]
+  rw [eval]; simp [nextExp, evalBase]
 example : eval P1 σ3 (.ife (.op (.v (.z 4)) .le (.v (.z 1)))
               (.v (.z 1))
               (.block
@@ -492,7 +497,7 @@ example : eval P1 σ3 (.ife (.op (.v (.z 4)) .le (.v (.z 1)))
                 (.op (.x "left") .mul (.x "right"))
               )
             ⟩)} := by
-  rw [eval]; simp [nextExp, RExp.isValue, RExp.asValue]
+  rw [eval]; simp [nextExp]
   rw [eval]; simp [nextExp, evalBase]
 example : eval P1 σ3 (.ife (.v (.b false))
               (.v (.z 1))
@@ -511,15 +516,70 @@ example : eval P1 σ3 (.ife (.v (.b false))
                 ]
                 (.op (.x "left") .mul (.x "right"))
             ⟩)} := by
-  rw [eval]; simp [nextExp, RExp.isValue, RExp.asValue]
-  rw [evalBase]
+  rw [eval]; simp [nextExp]
+  rw [evalBase, SymTrace.singleton]
 
--- Example 3.6: TODO
+-- Example 3.6
+example : eval P1 σ1 (.call "fac" [.v (.z 4)]) =
+  {([.event σ1 (EventMarker.invEv "fac" i [.z 4]) σ1], ⟨.get i⟩) | (i : CId)} := by
+  rw [eval]; simp [nextExp, evalBase]
+example : evalFn σ1 fnFac = {([.event σ1 (EventMarker.invREvX "fac" i [X]) (σ1.updateVar X SVal.sym)], ⟨fnFac.exp.rename "n" X⟩) | (i : CId) (X : LVar) (_ : ¬σ1.dom.contains X)}
+  := by
+  ext c
+  simp only [evalFn, Set.mem_setOf_eq]
+  constructor
+  · rintro ⟨i, Xs, hlen, hdom, rfl⟩
+    match Xs, hlen with
+    | [X], _ => exact ⟨i, X, by simpa using hdom, rfl⟩
+  · rintro ⟨i, X, hX, rfl⟩
+    exact ⟨i, [X], rfl, by simpa using hX, rfl⟩
 
--- Example 3.7: TODO
+-- Example 3.7
+private abbrev r1 := eval P1 σ0 (.assign (.x "b") (.v (.b false)))
+example : r1 = {([.state σ0, .state σ1], ⟨.unit⟩)} := by
+  rw [r1, eval]; simp [nextExp, evalBase]
+private abbrev r2 := eval P1 σ1 (.assign (.x "c") (.not (.x "b")))
+example : r2 = {(singleton σ1, ⟨.assign (.x "c") (.not (.v (.b false)))⟩)} := by
+  rw [r2, eval]; simp [nextExp, eval, evalBase]
+private abbrev r3 := eval P1 σ1 (.assign (.x "c") (.not (.v (.b false))))
+example : r3 = {(singleton σ1, ⟨.assign (.x "c") (.v (.b true))⟩)} := by
+  rw [r3, eval]; simp [nextExp, eval, evalBase]
+private abbrev r4 := eval P1 σ1 (.assign (.x "c") (.v (.b true)))
+example : r4 = {([.state σ1, .state σ2], ⟨.unit⟩)} := by
+  rw [r4, eval]; simp [nextExp, evalBase]
+private abbrev r5 := eval P1 σ2 (.assign (.x "f") (.call "fac" [.v (.z 4)]))
+example : r5 = {([.event σ2 (EventMarker.invEv "fac" i [.z 4]) σ2], ⟨.assign (.x "f") (.get i)⟩) | (i : CId)} := by
+  rw [r5, eval]; simp [nextExp, eval, evalBase, replaceCont, Set.image]
+private abbrev r6 := eval P1 σ3 (.assign (.x "arr") (.enumerate (.v (.z 8)) 3))
+example : r6 = {([.state σ3], ⟨.assign (.x "arr") (.v (.arr [.z 8, .z 8, .z 8]))⟩)} := by
+  rw [r6, eval]; simp [nextExp, eval, evalBase]
+-- TODO: add `set_all`
 
--- Example 3.8: TODO
-
--- Example 3.9: TODO
+-- Example 3.8
+private abbrev σ6 := SymState.empty.insert "n" (SVal.val (.z 1))
+private abbrev loopBody : RExp := .block
+  [
+    .expr (.ife
+            (.op (.x "n") .le (.v (.z 0)))
+            (.block [] (.brk "l" (.v (.b true))))
+            (.block [] .unit)
+          )
+  ]
+  (.assign (.x "n") (.op (.x "n") .sub (.v (.z 1))))
+example : eval P1 σ6 (.loop "l" loopBody) = {(singleton σ6, ⟨.lframe "l" loopBody⟩)} := by
+  rw [eval]; simp [nextExp, evalBase]
+example : eval P1 σ6 (.lframe "l" loopBody) = {(singleton σ6, ⟨.lframe "l" (.block
+  [
+    .expr (.ife
+            (.op (.v (.z 1)) .le (.v (.z 0)))
+            (.block [] (.brk "l" (.v (.b true))))
+            (.block [] .unit)
+          )
+  ]
+  (.assign (.x "n") (.op (.x "n") .sub (.v (.z 1)))))⟩)} := by
+  rw [eval]; simp [nextExp, eval, evalBase]
+example : eval P1 (σ6.updateVar "n" (.val (.z 0))) (.lframe "l" (.brk "l" (.v (.b true)))) =
+  {(singleton (σ6.updateVar "n" (.val (.z 0))), ⟨.v (.b true)⟩)} := by
+  rw [eval]; simp [nextExp, evalBase]
 
 end Examples

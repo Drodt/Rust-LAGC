@@ -50,7 +50,7 @@ derive_deceq Val
 
 deriving instance Inhabited for Val
 
-def Val.containsBId (v : Val) (b : BId) : Bool := match v with
+@[simp] def Val.containsBId (v : Val) (b : BId) : Bool := match v with
 | refS _ b' => b == b'
 | refM _ b' => b == b'
 | tuple vs => vs.attach.any fun ⟨v, _⟩ => v.containsBId b
@@ -88,7 +88,7 @@ inductive SVal where
 
 deriving instance DecidableEq, Inhabited for SVal
 
-def SVal.containsBId (sv : SVal) (b : BId) : Bool :=
+@[simp] def SVal.containsBId (sv : SVal) (b : BId) : Bool :=
   match sv with
   | .val v => v.containsBId b
   | _ => false
@@ -98,11 +98,11 @@ instance : Repr SVal where
   | .sym => "*"
   | .val v => repr v
 
-def SVal.asVal (sv : SVal) := match sv with
+@[simp] def SVal.asVal (sv : SVal) := match sv with
 | .sym => none
 | .val v => some v
 
-def SVal.asVal! (sv : SVal) : Val := sv.asVal.get!
+@[simp] def SVal.asVal! (sv : SVal) : Val := sv.asVal.get!
 
 -- Def. 3.19
 structure Renaming where
