@@ -30,4 +30,18 @@ match ev with
 | [] => true
 | [.state _] => true
 | (.state _) :: sh => (wfBase sh) ∧ ¬(containsEv (SymTrace.events sh) EventMarker.panicEv)
-| (.event _ ev _) :: sh => wfBase sh ∧ wfEv ev sh
+| (.event _ ev _) :: sh => wfBase sh ∧ wfEv ev sh ∧ ¬(containsEv (SymTrace.events sh) EventMarker.panicEv)
+
+@[simp] def wf (τ : SymTrace) : Bool := τ.isConcrete ∧ wfBase τ.reverse
+
+section Examples
+
+-- Example 3.9
+private abbrev σ0 := SymState.empty
+private abbrev cid0 : CId := ⟨0⟩
+private abbrev τ0 : SymTrace := [.event σ0 (EventMarker.panicEv) σ0, .event σ0 (EventMarker.invEv "foo" cid0 [.z 3]) σ0]
+
+example : ¬wf τ0 := by decide
+
+private abbrev τ1 : SymTrace := [.event σ0 (EventMarker.invEv "foo" cid0 [.z 3]) σ0, .event σ0 (EventMarker.invREv "foo" cid0 [.val (.z 3)]) σ0]
+example : wf τ1 := by decide
