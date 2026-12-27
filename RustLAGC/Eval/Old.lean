@@ -41,8 +41,6 @@ def evalOld (P : RProg) (σ : SymState) (e : RExp) : Set ContTr := match e with
   | .block (.decl x e :: s) e2 =>
     replaceCont (evalOld P σ e) (fun y => .block (.decl x y :: s) e2)
   | .block (.expr (.v _) :: s) e2 => {(singleton σ, ⟨.block s e2⟩)}
-  | .block (.expr (.brk lbl (.v vl)) :: s) e2 => {(singleton σ, ⟨.brk lbl (.v vl)⟩)}
-  | .block (.expr (.cont lbl) :: s) e2 => {(singleton σ, ⟨.cont lbl⟩)}
   | .block (.expr e1 :: s) e2 => replaceCont (evalOld P σ e1) (fun x => .block (.expr x :: s) e2)
   -- ref s
   | .refS (.x y) => {(singleton σ, ⟨ .v (.refS (Place.pV y) b) ⟩) | (b : BId) (_ : σ.containsBId b = false)}
@@ -100,12 +98,16 @@ def evalOld (P : RProg) (σ : SymState) (e : RExp) : Set ContTr := match e with
   -- loop
   | .loop lbl body => {(singleton σ, ⟨.lframe lbl body⟩)}
   | .lframe lbl (.v _) => {(singleton σ, ⟨(P.getLoop lbl).get!⟩)}
-  | .lframe lbl (.brk lbl' (.v vl)) =>
-      if lbl == lbl'
-        then {(singleton σ, ⟨.v vl⟩)}
-        else {(singleton σ, ⟨.brk lbl' (.v vl)⟩)}
-  | .lframe lbl (.cont lbl') => {(singleton σ, ⟨(P.getLoop lbl').get!⟩)}
-  | .lframe lbl e => replaceCont (evalOld P σ e) (.lframe lbl ·)
+  | .lframe lbl e => match (nextExp e RExp.isValue).1 with
+    | .brk lbl' (.v vl) =>
+        if lbl == lbl'
+          then {(singleton σ, ⟨.v vl⟩)}
+          else {(singleton σ, ⟨.brk lbl' (.v vl)⟩)}
+    | .cont lbl' =>
+        if lbl == lbl'
+          then {(singleton σ, ⟨(P.getLoop lbl).get!⟩)}
+          else {(singleton σ, ⟨.cont lbl'⟩)}
+    | _ => replaceCont (evalOld P σ e) (.lframe lbl ·)
   -- panic
   | .panic => {([.event σ EventMarker.panicEv σ], ⟨ .v (.tuple []) ⟩)}
   -- tuples and arrays: evaluate the leftmost element that is not yet a value

@@ -7,14 +7,18 @@ theorem next_wf (e e' : RExp) (stop : RExp → Bool) (he : HoleExp) (res : nextE
   he e' = e := by
   fun_induction nextExp e stop generalizing e' he with
   -- `tuple`/`arr`: the unreachable `panic!` branch contradicts `splitExprList_some`
-  | case29 _ _ hall _ _ hs | case32 _ _ hall _ _ hs | case40 _ _ _ hall _ _ hs =>
+  | case30 _ _ hall _ _ hs | case33 _ _ hall _ _ hs | case41 _ _ _ hall _ _ hs =>
     obtain ⟨_, _, _, hs'⟩ := splitExprList_some hall
     simp [hs'] at hs
   -- `tuple`/`arr`: recursing into the split-off element
-  | case28 _ _ _ _ _ _ hs _ _ _ hn ih | case31 _ _ _ _ _ _ hs _ _ _ hn ih
-  | case39 _ _ _ _ _ _ _ hs _ _ _ hn ih =>
+  | case29 _ _ _ _ _ _ hs _ _ _ hn ih | case32 _ _ _ _ _ _ hs _ _ _ hn ih
+  | case40 _ _ _ _ _ _ _ hs _ _ _ hn ih =>
     obtain ⟨rfl, rfl⟩ := Prod.mk.inj res
     simp [ih _ _ hn, ← splitExprList_eq hs]
+  -- `lframe` without a jump in evaluation position
+  | case19 _ _ _ _ _ _ hn _ ih =>
+    obtain ⟨rfl, rfl⟩ := Prod.mk.inj res
+    simp [ih _ _ hn]
   -- all other cases: either the identity hole, or a single recursive call
   | _ =>
     obtain ⟨rfl, rfl⟩ := Prod.mk.inj res
@@ -147,6 +151,25 @@ theorem mem_eval_iff (P : RProg) (σ : SymState) (e : RExp) (τ : SymTrace) (e' 
   · rintro ⟨e₀, hmem, rfl⟩
     exact ⟨(τ, ⟨e₀⟩), hmem, rfl, rfl⟩
 
+/-- Rule (43), generalized: a break in evaluation position leaves the innermost loop frame around it. -/
+theorem eval_lframe_brk (P : RProg) (σ : SymState) (lbl lbl' : Label) (e : RExp) (vl : Val)
+    (h : (nextExp e RExp.isValue).1 = .brk lbl' (.v vl)) :
+    eval P σ (.lframe lbl e)
+      = if lbl = lbl' then {(SymTrace.singleton σ, ⟨.v vl⟩)} else {(SymTrace.singleton σ, ⟨.brk lbl' (.v vl)⟩)} := by
+  have hv : ¬ e.isValue := by intro hv; cases e <;> simp_all [nextExp]
+  rw [eval_of_nextExp_self P σ _ id (by rw [nextExp]; simp only [hv, h]; simp)]
+  cases e <;> simp at hv <;> simp only [evalBase, h] <;> simp
+
+/-- Rule (44), generalized: a continue restarts its own loop and leaves the frames of all others. -/
+theorem eval_lframe_cont (P : RProg) (σ : SymState) (lbl lbl' : Label) (e : RExp)
+    (h : (nextExp e RExp.isValue).1 = .cont lbl') :
+    eval P σ (.lframe lbl e)
+      = if lbl = lbl' then {(SymTrace.singleton σ, ⟨(P.getLoop lbl).get!⟩)}
+        else {(SymTrace.singleton σ, ⟨.cont lbl'⟩)} := by
+  have hv : ¬ e.isValue := by intro hv; cases e <;> simp_all [nextExp]
+  rw [eval_of_nextExp_self P σ _ id (by rw [nextExp]; simp only [hv, h]; simp)]
+  cases e <;> simp at hv <;> simp only [evalBase, h] <;> simp
+
 /-- `eval` on `.not e` for a non-value `e` evaluates `e` and wraps the result in `.not`. -/
 theorem evalOld_not_of_not_isValue (P : RProg) (σ : SymState) (e : RExp) (h : ¬ e.isValue) :
     evalOld P σ (.not e) = replaceCont (evalOld P σ e) .not := by
@@ -172,11 +195,32 @@ theorem evalOld_ife_of_not_isValue (P : RProg) (σ : SymState) (e1 e2 e3 : RExp)
     evalOld P σ (.ife e1 e2 e3) = replaceCont (evalOld P σ e1) (.ife · e2 e3) := by
   cases e1 <;> simp at h <;> rw [evalOld.eq_def]
 
-theorem evalOld_lframe_of_not_isValueOrBreakOrCont (P : RProg) (σ : SymState) (lbl : Label) (e : RExp) (h : ¬ e.isValue) (h' : ¬ e.isBreakValOrContinue) :
-    evalOld P σ (.lframe lbl e) = replaceCont (evalOld P σ e) (.lframe lbl ·) := by
+theorem isBreakValOrContinue_cases {e : RExp} (h : e.isBreakValOrContinue) :
+    (∃ lbl vl, e = .brk lbl (.v vl)) ∨ ∃ lbl, e = .cont lbl := by
   cases e with
-  | brk _ e1 => cases e1 <;> simp [RExp.isBreakValOrContinue] at h' <;> rw [evalOld.eq_def]
-  | _ => simp [RExp.isBreakValOrContinue] at h h' <;> rw [evalOld.eq_def]
+  | brk lbl e1 => cases e1 <;> simp_all
+  | _ => simp_all
+
+/-- Without a break or continue in evaluation position, `evalOld` evaluates the loop frame's body. -/
+theorem evalOld_lframe_of_not_jump (P : RProg) (σ : SymState) (lbl : Label) (e : RExp) (h : ¬ e.isValue)
+    (h' : ¬ (nextExp e RExp.isValue).1.isBreakValOrContinue) :
+    evalOld P σ (.lframe lbl e) = replaceCont (evalOld P σ e) (.lframe lbl ·) := by
+  have : evalOld P σ (.lframe lbl e) = match (nextExp e RExp.isValue).1 with
+    | .brk lbl' (.v vl) =>
+        if lbl == lbl' then {(SymTrace.singleton σ, ⟨.v vl⟩)} else {(SymTrace.singleton σ, ⟨.brk lbl' (.v vl)⟩)}
+    | .cont lbl' =>
+        if lbl == lbl' then {(SymTrace.singleton σ, ⟨(P.getLoop lbl).get!⟩)} else {(SymTrace.singleton σ, ⟨.cont lbl'⟩)}
+    | _ => replaceCont (evalOld P σ e) (.lframe lbl ·) := by
+    cases e <;> simp at h <;> rw [evalOld.eq_def] <;> rfl
+  rw [this]
+  split <;> simp_all
+
+/-- With a break or continue in evaluation position, `evalOld` and `evalBase` agree on the loop frame. -/
+theorem evalOld_lframe_of_jump (P : RProg) (σ : SymState) (lbl : Label) (e : RExp) (h : ¬ e.isValue)
+    (h' : (nextExp e RExp.isValue).1.isBreakValOrContinue) :
+    evalOld P σ (.lframe lbl e) = evalBase P σ (.lframe lbl e) := by
+  rcases isBreakValOrContinue_cases h' with ⟨lbl', vl, hj⟩ | ⟨lbl', hj⟩ <;>
+    (cases e <;> simp at h <;> rw [evalOld.eq_def, evalBase.eq_def] <;> simp only [hj])
 
 theorem evalOld_block_nil_of_not_isValue (P : RProg) (σ : SymState) (e : RExp) (h : ¬ e.isValue) :
     evalOld P σ (.block [] e) = replaceCont (evalOld P σ e) (.block [] ·) := by
@@ -187,12 +231,10 @@ theorem evalOld_block_decl_of_not_isValue (P : RProg) (σ : SymState) (x : RVar)
     evalOld P σ (.block (.decl x e :: s) e2) = replaceCont (evalOld P σ e) (fun y => .block (.decl x y :: s) e2) := by
   cases e <;> simp at h <;> rw [evalOld.eq_def]
 
-theorem evalOld_block_expr_of_not_isValueOrBreakOrCont (P : RProg) (σ : SymState) (e : RExp) (s : List RStmt)
-    (e2 : RExp) (h : ¬ e.isValue) (h' : ¬ e.isBreakValOrContinue) :
+theorem evalOld_block_expr_of_not_isValue (P : RProg) (σ : SymState) (e : RExp) (s : List RStmt)
+    (e2 : RExp) (h : ¬ e.isValue) :
     evalOld P σ (.block (.expr e :: s) e2) = replaceCont (evalOld P σ e) (fun y => .block (.expr y :: s) e2) := by
-  cases e with
-  | brk _ e1 => cases e1 <;> simp [RExp.isBreakValOrContinue] at h' <;> rw [evalOld.eq_def]
-  | _ => simp [RExp.isBreakValOrContinue] at h h' <;> rw [evalOld.eq_def]
+  cases e <;> simp at h <;> rw [evalOld.eq_def]
 
 theorem evalOld_tplField_of_not_isValue (P : RProg) (σ : SymState) (e : RExp) (n : Nat) (h : ¬ e.isValue) :
     evalOld P σ (.tplField e n) = replaceCont (evalOld P σ e) (.tplField · n) := by
@@ -351,7 +393,7 @@ theorem RExp.isPlaceExp_eq_isPlace (e : RExp) : e.isPlaceExp = e.isPlace := by
 theorem nextExp_idem (e : RExp) (stop : RExp → Bool) (hs : stop = RExp.isValue) (hwf : e.wf) :
     (nextExp (nextExp e stop).1 RExp.isValue).1 = (nextExp e stop).1 := by
   fun_induction nextExp e stop with
-  | case29 _ _ hall _ _ hs' | case32 _ _ hall _ _ hs' | case40 _ _ _ hall _ _ hs' =>
+  | case30 _ _ hall _ _ hs' | case33 _ _ hall _ _ hs' | case41 _ _ _ hall _ _ hs' =>
     obtain ⟨_, _, _, h'⟩ := splitExprList_some hall
     simp [h'] at hs'
   | _ =>
@@ -497,19 +539,14 @@ theorem eval_equiv (P : RProg) (σ : SymState) (e : RExp) (hEWF : e.wf) (hN : e.
     · obtain ⟨vl, rfl⟩ : ∃ vl, e1 = .v vl := by cases e1 <;> simp_all
       unfold evalOld eval evalBase nextExp
       simp
-    by_cases hb : e1.isBreakValOrContinue
-    · -- a `break` with a value or a `continue` reaching the loop frame
-      cases e1 <;> simp [RExp.isBreakValOrContinue] at hb
-      · rename_i e2
-        obtain ⟨vl, rfl⟩ : ∃ vl, e2 = .v vl := by cases e2 <;> simp_all
-        unfold evalOld eval evalBase nextExp
-        simp [RExp.isBreakValOrContinue]
-      · unfold evalOld eval evalBase nextExp
-        simp [RExp.isBreakValOrContinue]
+    by_cases hb : (nextExp e1 RExp.isValue).1.isBreakValOrContinue
+    · -- a `break` with a value or a `continue` in evaluation position is resolved by the loop frame
+      rw [evalOld_lframe_of_jump P σ lbl e1 hv hb,
+        eval_of_nextExp_self P σ _ id (by rw [nextExp]; simp only [hv, hb]; simp)]
     · rcases hn : nextExp e1 RExp.isValue with ⟨e', he⟩
       have h1 : nextExp (.lframe lbl e1) RExp.isValue = (e', (.lframe lbl ·) ∘ he) := by
         rw [nextExp]; simp_all
-      rw [evalOld_lframe_of_not_isValueOrBreakOrCont P σ lbl e1 hv hb, eval_equiv P σ e1 (by simp_all) hN1,
+      rw [evalOld_lframe_of_not_jump P σ lbl e1 hv hb, eval_equiv P σ e1 (by simp_all) hN1,
         eval_hole P σ _ _ _ h1, eval_hole P σ e1 _ _ hn, replaceCont_comp]
   | .block [] e1 =>
     simp only [RExp.isNormalized, RExp.normalize, List.map_nil, RExp.block.injEq, true_and,
@@ -548,20 +585,11 @@ theorem eval_equiv (P : RProg) (σ : SymState) (e : RExp) (hEWF : e.wf) (hN : e.
     · obtain ⟨vl, rfl⟩ : ∃ vl, e0 = .v vl := by cases e0 <;> simp_all
       unfold evalOld eval evalBase nextExp
       simp
-    by_cases hb : e0.isBreakValOrContinue
-    · -- a `break` with a value or a `continue` leaves the block
-      cases e0 <;> simp [RExp.isBreakValOrContinue] at hb
-      · rename_i e1
-        obtain ⟨vl, rfl⟩ : ∃ vl, e1 = .v vl := by cases e1 <;> simp_all
-        unfold evalOld eval evalBase nextExp
-        simp [RExp.isBreakValOrContinue]
-      · unfold evalOld eval evalBase nextExp
-        simp [RExp.isBreakValOrContinue]
     · rcases hn : nextExp e0 RExp.isValue with ⟨e', he⟩
       have h1 : nextExp (.block (.expr e0 :: s) e2) RExp.isValue
           = (e', fun y => .block (.expr (he y) :: s) e2) := by
         rw [nextExp]; simp_all
-      rw [evalOld_block_expr_of_not_isValueOrBreakOrCont P σ e0 s e2 hv hb, eval_equiv P σ e0 (by simp_all) hN0,
+      rw [evalOld_block_expr_of_not_isValue P σ e0 s e2 hv, eval_equiv P σ e0 (by simp_all) hN0,
         eval_hole P σ _ _ _ h1, eval_hole P σ e0 _ _ hn, replaceCont_comp]
       rfl
   | .tuple es =>

@@ -89,7 +89,7 @@ def nextExp (e : RExp) (stop : RExp → Bool) : RExp × HoleExp := match e with
       let (e'', he) := nextExp e RExp.isValue
       (e'', fun y => .block ((.decl x (he y)) :: s) e')
 | .block ((.expr e1) :: s) e2 =>
-  if e1.isValue ∨ e1.isBreakValOrContinue
+  if e1.isValue
     then (.block ((.expr e1) :: s) e2, id)
     else
       let (e'', he) := nextExp e1 RExp.isValue
@@ -112,11 +112,14 @@ def nextExp (e : RExp) (stop : RExp → Bool) : RExp × HoleExp := match e with
         (ae', (.assign · e) ∘ he)
 | .loop lbl body => (.loop lbl body, id)
 | .lframe lbl e =>
-  if e.isValue ∨ e.isBreakValOrContinue
+  if e.isValue
     then (.lframe lbl e, id)
     else
       let (e', he) := nextExp e RExp.isValue
-      (e', (.lframe lbl ·) ∘ he)
+      -- a break or continue is resolved by the innermost loop frame around it
+      if e'.isBreakValOrContinue
+        then (.lframe lbl e, id)
+        else (e', (.lframe lbl ·) ∘ he)
 | .panic => (.panic, id)
 | .op e1 o e2 =>
   if e1.isValue ∧ e2.isValue
@@ -257,9 +260,6 @@ def evalBase (P : RProg) (σ : SymState) (e : RExp) : Set ContTr := match e with
   -- (37, 38) combined
   | .block (.decl x (.v vl) :: s) e2 =>
     {([TraceElem.state σ, TraceElem.state (σ.insert x' (.val vl))], ⟨(RExp.block s e2).rename x x'⟩) | (x' : RVar) (_ : ¬(x' ∈ σ.dom))}
-  -- new to handle loops more easily
-  | .block (.expr (.brk lbl e1) :: s) e2 => {(singleton σ, ⟨.brk lbl e1⟩)}
-  | .block (.expr (.cont lbl) :: s) e2 => {(singleton σ, ⟨.cont lbl⟩)}
   -- (39)
   | .block (.expr (.v _) :: s) e2 => {(singleton σ, ⟨.block s e2⟩)}
   -- (14)
@@ -299,13 +299,18 @@ def evalBase (P : RProg) (σ : SymState) (e : RExp) : Set ContTr := match e with
   | .loop lbl body => {(singleton σ, ⟨.lframe lbl body⟩)}
   -- (45)
   | .lframe lbl (.v _) => {(singleton σ, ⟨(P.getLoop lbl).get!⟩)}
-  -- (43), slightly altered (see blocks)
-  | .lframe lbl (.brk lbl' (.v vl)) =>
-      if lbl == lbl'
-        then {(singleton σ, ⟨.v vl⟩)}
-        else {(singleton σ, ⟨.brk lbl' (.v vl)⟩)}
-  -- (44), slightly altered (see blocks)
-  | .lframe lbl (.cont lbl') => {(singleton σ, ⟨(P.getLoop lbl').get!⟩)}
+  | .lframe lbl e => match (nextExp e RExp.isValue).1 with
+    -- (43), generalized: the break may be anywhere in evaluation position; the hole is discarded
+    | .brk lbl' (.v vl) =>
+        if lbl == lbl'
+          then {(singleton σ, ⟨.v vl⟩)}
+          else {(singleton σ, ⟨.brk lbl' (.v vl)⟩)}
+    -- (44), generalized likewise; a continue to an outer loop first leaves this frame
+    | .cont lbl' =>
+        if lbl == lbl'
+          then {(singleton σ, ⟨(P.getLoop lbl).get!⟩)}
+          else {(singleton σ, ⟨.cont lbl'⟩)}
+    | _ => panic! "unreachable"
   -- (41)
   | .panic => {([.event σ EventMarker.panicEv σ], ⟨ .v (.tuple []) ⟩)}
   -- (29)
@@ -580,6 +585,32 @@ example : eval P1 σ6 (.lframe "l" loopBody) = {(singleton σ6, ⟨.lframe "l" (
   rw [eval]; simp [nextExp, eval, evalBase]
 example : eval P1 (σ6.updateVar "n" (.val (.z 0))) (.lframe "l" (.brk "l" (.v (.b true)))) =
   {(singleton (σ6.updateVar "n" (.val (.z 0))), ⟨.v (.b true)⟩)} := by
+  rw [eval]; simp [nextExp, evalBase]
+
+-- A break as the final expression of a block, as in line 9 of Listing 1
+example : eval P1 σ6 (.lframe "l" (.block [] (.brk "l" (.v (.b true))))) =
+  {(singleton σ6, ⟨.v (.b true)⟩)} := by
+  rw [eval]; simp [nextExp, evalBase]
+-- `if` branch in statement position after its condition has been evaluated (Example 3.8)
+example (e : RExp) : eval P1 σ6 (.lframe "l" (.block [.expr (.block [] (.brk "l" (.v (.b true))))] e)) =
+  {(singleton σ6, ⟨.v (.b true)⟩)} := by
+  rw [eval]; simp [nextExp, evalBase]
+-- `let x = break 'l 1; e`
+example (e : RExp) : eval P1 σ6 (.lframe "l" (.block [.decl "x" (.brk "l" (.v (.z 1)))] e)) =
+  {(singleton σ6, ⟨.v (.z 1)⟩)} := by
+  rw [eval]; simp [nextExp, evalBase]
+-- `1 + { continue 'l }`
+example (b : RExp) : eval (.prog [] (.func "main" [] (.loop "l" b))) σ6
+    (.lframe "l" (.op (.v (.z 1)) .add (.block [] (.cont "l")))) = {(singleton σ6, ⟨.loop "l" b⟩)} := by
+  rw [eval]; simp [nextExp, evalBase]
+-- a jump to an outer loop only leaves the inner frame; the outer frame resolves it in the next step
+example (e : RExp) : eval P1 σ6 (.lframe "l1" (.block [.decl "x" (.lframe "l2" (.block [] (.cont "l1")))] e)) =
+  {(singleton σ6, ⟨.lframe "l1" (.block [.decl "x" (.cont "l1")] e)⟩)} := by
+  rw [eval]; simp [nextExp]
+  rw [eval]; simp [nextExp, evalBase]
+example (e : RExp) : eval P1 σ6 (.lframe "l1" (.block [.decl "x" (.lframe "l2" (.block [] (.brk "l1" (.v (.z 1)))))] e)) =
+  {(singleton σ6, ⟨.lframe "l1" (.block [.decl "x" (.brk "l1" (.v (.z 1)))] e)⟩)} := by
+  rw [eval]; simp [nextExp]
   rw [eval]; simp [nextExp, evalBase]
 
 end Examples
