@@ -137,10 +137,12 @@ open EventMarker
 /-
   Symbolic chop; stitching together two traces
 -/
-def chop (a b : SymTrace) : Option SymTrace := match a, b with
-| [] , _ => none
-| _, [] => none
-| τ1, σ :: τ2 => if τ1.getLast! == σ then some (τ1 ++ τ2) else none
+def chop (a b : SymTrace) : Option SymTrace := match a.getLast?, b with
+| some (.state σ), .state σ' :: τ2 => if σ == σ' then some (a ++ τ2) else none
+| some (.event _ _ σ), .state σ' :: τ2 => if σ == σ' then some (a ++ τ2) else none
+| some (.state σ), .event σ' _ _ :: _ => if σ == σ' then some (a.dropLast ++ b) else none
+| some (.event _ _ σ), .event σ' _ _ :: _ => if σ == σ' then some (a ++ b) else none
+| _, _ => none
 
 /-
   Concretization Mapping
