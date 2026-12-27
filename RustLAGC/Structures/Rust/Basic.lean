@@ -353,7 +353,7 @@ def RArm.rename : RArm → RVar → RVar → RArm
 | ⟨pat, body⟩,x,y => ⟨pat, body.rename x y⟩
 
 def RStmt.rename : RStmt → RVar → RVar → RStmt
-| .decl x e, y, z => if x == y then .decl z e else .decl x e
+| .decl x e, y, z => if x == y then .decl z (e.rename y z) else .decl x (e.rename y z)
 | .expr e, y, z => .expr (e.rename y z)
 
 def RExp.rename : RExp → RVar → RVar → RExp
