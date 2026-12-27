@@ -67,9 +67,11 @@ end SymState
 instance : Inhabited SymState where
   default := SymState.empty
 
--- Def. 2.3
+/--
+  Def. 2.3. `σ1.extends σ2` iff `σ1` extends `σ2`, i.e. `σ2 ⊆ σ1`.
+-/
 @[simp] def SymState.extends (σ1 σ2 : SymState) : Bool :=
-  σ1.all (fun x v => σ2.find? x == some v)
+  σ2.all (fun x v => σ1.find? x == some v)
 
 instance : BEq SymState where
   beq (σ1 σ2 : SymState) : Bool := σ1.dom.all (λ x => x ∈ σ2.dom) ∧ σ2.dom.all (λ x => x ∈ σ1.dom) ∧ σ2.extends σ1

@@ -50,6 +50,13 @@ example : ¬wf τ0 := by decide
 private abbrev τ1 : SymTrace := [.event σ0 (EventMarker.invEv "foo" cid0 [.z 3]) σ0, .event σ0 (EventMarker.invREv "foo" cid0 [.val (.z 3)]) σ0]
 example : wf τ1 := by decide
 
+-- As in the paper, with the state after the reaction extended by `x`
+example : wf [.state σ0, .event σ0 (.invEv "foo" cid0 [.z 3]) σ0,
+    .event σ0 (.invREv "foo" cid0 [.val (.z 3)]) (σ0.insert "x" (.val (.z 3)))] := by decide
+
+-- An event must not drop variables
+example : ¬wf [.event (σ0.insert "x" (.val (.z 3))) (.retEv (.z 3)) σ0] := by decide
+
 -- The invocation may follow a plain state
 example : wf (.state σ0 :: τ1) := by decide
 

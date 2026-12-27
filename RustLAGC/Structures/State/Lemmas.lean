@@ -12,7 +12,7 @@ import RustLAGC.Structures.State.Basic
   exact σ.list.find?_eq_some_iff_mem σ.noDups x sv
 
 theorem SymState.extends_iff (σ1 σ2 : SymState) :
-    σ1.extends σ2 ↔ ∀ x sv, (x, sv) ∈ σ1.toList → (x, sv) ∈ σ2.toList := by
+    σ1.extends σ2 ↔ ∀ x sv, (x, sv) ∈ σ2.toList → (x, sv) ∈ σ1.toList := by
   simp only [SymState.extends, SymState.all, AssocList.all_eq, List.all_eq_true, beq_iff_eq,
     SymState.find_noDups, Prod.forall, SymState.toList]
 
