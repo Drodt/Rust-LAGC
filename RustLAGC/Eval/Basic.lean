@@ -255,18 +255,51 @@ def patMatch : RPat → SymState → Val → Option SymState
   | .or p1 p2, σ, v => (patMatch p1 σ v).or (patMatch p2 σ v)
 
 /--
+  The names that rules with fresh names must not pick, apart from the ones in the state `σ`. The local
+  rules cannot see them, so the global semantics provides them (see `Config.used`).
+
+  - `bid b`: the borrow identifier `b` occurs in the whole expression, on the call stack or in a value
+    that is being returned. Rules (14) and (15) must not pick it, so that references created by different
+    expressions are distinct. In `f(&x, &x)`, the first reference is not in the state when the second one
+    is created.
+  - `var x`: the variable `x` has been in the state earlier in the trace. Rules (31), (34), (36) and (38)
+    must not pick it, even if rule (40) has dropped it from the state again.
+
+  Why old variables are excluded: in `{ let r = { let x = true; &x }; let y = true; () }`, the inner block
+  drops `x`, but `r` still refers to it. If rule (38) could give `y` the old name of `x`, then `r` would
+  suddenly refer to `y`, and Lemma 3.23, (53), would be false: with any other name for `y`, the reference
+  stays dangling.
+
+  Rust simply does not allow such cases: the borrow checker rejects this program ("`x` does not live long
+  enough"), and in general every use of a dangling reference. But neither the semantics nor `RProg.wf`
+  includes a borrow checker, so (53) also has to hold for these programs. Rust only accepts a dangling
+  reference that is never used again, as in `r = &z; { let x = true; r = &x; } let y = true;`. It has no
+  effect there, but it stays in the state, which (53) compares.
+-/
+structure Used where
+  bid : BId → Bool
+  var : LVar → Bool
+
+/-- No names are excluded; for the local evaluation of a single expression. -/
+def Used.none : Used := ⟨fun _ => false, fun _ => false⟩
+
+@[simp] theorem Used.none_bid (b : BId) : Used.none.bid b = false := rfl
+@[simp] theorem Used.none_var (x : LVar) : Used.none.var x = false := rfl
+
+/--
   Rule (31) for a matching arm, except that the variables of the pattern are renamed to fresh ones, as
   (38) does for declarations. The paper keeps their names, so they could overwrite another variable:
   in `fn f(n) { match 5 { y => n } }`, rule (34) may have renamed `n` to `y`.
 
-  The new names must not occur in the state and must not be bound again in the scope of the renaming,
-  which is the body of the arm. Declarations elsewhere do not matter: they are renamed to names that
-  are not in the state when they are evaluated.
+  The new names must not occur in the state or be `used` (see `Used`), and must not be bound again in the
+  scope of the renaming, which is the body of the arm. Declarations elsewhere do not matter: they are
+  renamed to names that are not in the state when they are evaluated.
 -/
-def matchArm (σ : SymState) (vl : Val) (pat : RPat) (e : RExp) : Set ContTr :=
+def matchArm (σ : SymState) (vl : Val) (pat : RPat) (e : RExp) (used : Used := .none)
+    : Set ContTr :=
   {([.state σ, .state σ'], ⟨e.renameAll (pat.vars.zip Xs)⟩) |
     (Xs : List LVar) (σ' : SymState) (_ : Xs.length = pat.vars.length)
-    (_ : ∀ X ∈ Xs, X ∉ σ.dom ∧ X ∉ pat.vars ∧ X ∉ e.declVars)
+    (_ : ∀ X ∈ Xs, X ∉ σ.dom ∧ X ∉ pat.vars ∧ X ∉ e.declVars ∧ used.var X = false)
     (_ : Xs.Nodup)
     (_ : patMatch (pat.renameAll (pat.vars.zip Xs)) σ vl = some σ')
   }
@@ -275,13 +308,9 @@ def matchArm (σ : SymState) (vl : Val) (pat : RPat) (e : RExp) : Set ContTr :=
   Base step of `evalN`: evaluates an expression whose evaluation does not need to descend into a
   subexpression first (a redex), i.e. one for which `nextExp` returns the expression itself.
 
-  `used` are the borrow identifiers that occur outside of `σ`: in the whole expression, on the call
-  stack or in a value that is being returned (see `Config.containsBId`). Rules (14) and (15) must not pick
-  them, so that references created by different expressions are distinct. In `f(&x, &x)`, the first
-  reference is not in the state when the second one is created.
+  Fresh names are neither in `σ` nor in `used`, see `Used`.
 -/
-def evalBase (σ : SymState) (e : RExp) (used : BId → Bool := fun _ => false)
-    : Set ContTr :=
+def evalBase (σ : SymState) (e : RExp) (used : Used := .none) : Set ContTr :=
   match e with
   -- (4)
   | .v _ => ∅
@@ -292,7 +321,7 @@ def evalBase (σ : SymState) (e : RExp) (used : BId → Bool := fun _ => false)
   | .not (.v (.b false)) => {(singleton σ, ⟨.v (.b true)⟩)}
   | .not (.v _) => panic! "only boolean values are allowed"
   -- (40), but it does not drop the variables `xs` from the state yet
-  | .block [] (.v vl) _ => {(singleton σ, ⟨.v vl⟩)}
+  | .block [] (.v vl) xs => {([.state σ, .state (σ.removeAll xs)], ⟨.v vl⟩)}
   -- (37, 38) combined. The declaration does not bind the variables in `xs`, so they are not renamed. In
   -- the paper, the renaming also covers them. This makes no difference, because their names were fresh
   | .block (.decl x (.v vl) :: s) e2 xs =>
@@ -300,19 +329,20 @@ def evalBase (σ : SymState) (e : RExp) (used : BId → Bool := fun _ => false)
         [TraceElem.state σ, TraceElem.state (σ.insert x' (.val vl))],
         ⟨.block (s.map (RStmt.rename · x x')) (e2.rename x x') (xs ++ [x'])⟩
       ) |
-        (x' : RVar) (_ : x' ∉ σ.dom ∧ x' ∉ (RExp.block s e2).declVars)
+        (x' : RVar)
+        (_ : x' ∉ σ.dom ∧ x' ∉ (RExp.block s e2).declVars ∧ used.var x' = false)
       }
   -- (39)
   | .block (.expr (.v _) :: s) e2 xs => {(singleton σ, ⟨.block s e2 xs⟩)}
   -- (14)
   | .refS (.x y) =>
       {(singleton σ, ⟨.v (.refS (Place.pV y) b)⟩) |
-        (b : BId) (_ : σ.containsBId b = false ∧ used b = false)
+        (b : BId) (_ : σ.containsBId b = false ∧ used.bid b = false)
       }
   -- (15)
   | .refM (.x y) =>
       {(singleton σ, ⟨.v (.refM (Place.pV y) b)⟩) |
-        (b : BId) (_ : σ.containsBId b = false ∧ used b = false)
+        (b : BId) (_ : σ.containsBId b = false ∧ used.bid b = false)
       }
   -- (12)
   | .op (.v (.z n1)) ROp.add (.v (.z n2)) =>
@@ -383,7 +413,10 @@ def evalBase (σ : SymState) (e : RExp) (used : BId → Bool := fun _ => false)
       | some vs => {([.event σ (EventMarker.invEv foo i vs) σ], ⟨.get i⟩) | (i : CId)}
       | none => panic! "unreachable"
   -- (36)
-  | .get i => {(SymTrace.compREvX σ i X, ⟨.x X⟩) | (X : LVar) (_ : ¬X ∈ σ.dom)}
+  | .get i =>
+      {(SymTrace.compREvX σ i X, ⟨.x X⟩) |
+        (X : LVar) (_ : X ∉ σ.dom ∧ used.var X = false)
+      }
   -- (35)
   | .ret (.v vl) => {(SymTrace.retEv σ vl, ⟨.unit⟩)}
   -- (28) for tuples
@@ -397,12 +430,12 @@ def evalBase (σ : SymState) (e : RExp) (used : BId → Bool := fun _ => false)
   -- (31)
   | .mtch (.v vl) (⟨pat, e⟩ :: arms) =>
       match patMatch pat σ vl with
-      | some _ => matchArm σ vl pat e
+      | some _ => matchArm σ vl pat e used
       | none => {(singleton σ, ⟨.mtch (.v vl) arms⟩)}
   | _ => panic! "unreachable"
 
 -- (6)
-def eval (σ : SymState) (e : RExp) (used : BId → Bool := fun _ => false) : Set ContTr :=
+def eval (σ : SymState) (e : RExp) (used : Used := .none) : Set ContTr :=
   match h : nextExp e RExp.isValue with
   | (e', he) =>
       if hid : e' = e then
@@ -436,12 +469,12 @@ termination_by sizeOf e
   Rule (34). As for `matchArm`, the new names must not be bound in the scope of the renaming, the body
   of the function. They must also differ from all parameters, which are renamed one after the other.
 -/
-def evalFn (σ : SymState) (foo : RFunc) : Set ContTr :=
+def evalFn (σ : SymState) (foo : RFunc) (used : Used := .none) : Set ContTr :=
   {(SymTrace.invREvX σ foo.iden i Xs, ⟨foo.exp.renameAll (foo.par.zip Xs)⟩) |
     (i : CId) (Xs : List LVar) (_ : Xs.length == foo.par.length)
     (_ : Xs.all (¬σ.dom.contains ·))
     (_ : Xs.Nodup)
-    (_ : ∀ X ∈ Xs, X ∉ foo.par ∧ X ∉ foo.exp.declVars)
+    (_ : ∀ X ∈ Xs, X ∉ foo.par ∧ X ∉ foo.exp.declVars ∧ used.var X = false)
   }
 
 section Examples

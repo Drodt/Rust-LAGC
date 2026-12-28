@@ -77,6 +77,33 @@ def refsBound (σ : SymState) : Bool :=
     | .sym => true
     | .val v => v.refVars.all (· ∈ σ.dom)
 
+@[simp]
+def removeAll (σ : SymState) (xs : List LVar) : SymState :=
+  ⟨
+    (σ.list.toList.filter (fun p => ¬ p.1 ∈ xs)).toAssocList,
+    by
+      obtain ⟨l, nd⟩ := σ
+      induction l with
+      | nil => simp [*]
+      | cons x sv σl' ih =>
+          simp [*, List.filter]
+          split
+          case h_1 _ h =>
+            simp [*]
+            apply And.intro
+            case left =>
+              intro x' sv' x'_in_σl' x'_not_in_xs x'_eq_x
+              simp [*] at nd
+              let nd' := nd.left x' sv' x'_in_σl'
+              simp [*] at x'_eq_x
+            case right =>
+              simp [*] at ih nd
+              exact ih nd.right
+          case h_2 _ h =>
+            simp [*] at ih nd
+            exact ih nd.right
+  ⟩
+
 end SymState
 
 instance : Inhabited SymState where

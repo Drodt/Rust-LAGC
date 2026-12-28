@@ -14,17 +14,20 @@ abbrev ERel (A : LVar → LVar → Prop) (B : BId → BId → Prop) (C : CId →
 
 /--
   Two results of `eval` for the states `σ` and `σ'` are related. There is one case for each kind of
-  step; the relation of the names is extended by the fresh names that the step picks.
+  step; the relation of the names is extended by the fresh names that the step picks. Rule (40) keeps the
+  relation, because the result can still refer to the dropped variables.
 -/
 inductive ResRel (A : LVar → LVar → Prop) (B : BId → BId → Prop) (C : CId → CId → Prop)
-    (σ σ' : SymState) (used used' : BId → Bool)
+    (σ σ' : SymState) (used used' : Used)
     : ContTr → ContTr → Prop where
   | silent (h : ERel A B C m m')
     : ResRel A B C σ σ' used used' ([.state σ], ⟨m⟩) ([.state σ'], ⟨m'⟩)
-  | borrow (hb : σ.containsBId b = false ∧ used b = false)
-    (hb' : σ'.containsBId b' = false ∧ used' b' = false) (h : ERel A (upd B b b') C m m')
+  | borrow (hb : σ.containsBId b = false ∧ used.bid b = false)
+    (hb' : σ'.containsBId b' = false ∧ used'.bid b' = false)
+    (h : ERel A (upd B b b') C m m')
     : ResRel A B C σ σ' used used' ([.state σ], ⟨m⟩) ([.state σ'], ⟨m'⟩)
   | update (hA : Inj A') (hAA : ∀ u v, A u v → A' u v) (hσ : StRel A' B τ τ')
+    (hd : ∀ u v, A' u v → A u v ∨ u ∈ τ.dom ∧ v ∈ τ'.dom)
     (hc : σ.isConcrete → τ.isConcrete) (hc' : σ'.isConcrete → τ'.isConcrete)
     (h : ERel A' B C m m')
     : ResRel A B C σ σ' used used' ([.state σ, .state τ], ⟨m⟩)
@@ -39,7 +42,8 @@ inductive ResRel (A : LVar → LVar → Prop) (B : BId → BId → Prop) (C : CI
     (h : ∀ C' : CId → CId → Prop, (∀ i j, C i j → C' i j) → C' i i' → ERel A B C' m m')
     : ResRel A B C σ σ' used used'
         ([.event σ (.invEv foo i vs) σ], ⟨m⟩) ([.event σ' (.invEv foo i' vs') σ'], ⟨m'⟩)
-  | comp (hC : C i i') (hX : X ∉ σ.dom) (hX' : X' ∉ σ'.dom)
+  | comp (hC : C i i') (hX : X ∉ σ.dom ∧ used.var X = false)
+    (hX' : X' ∉ σ'.dom ∧ used'.var X' = false)
     (h : ERel (upd A X X') B C m m')
     : ResRel A B C σ σ' used used' (SymTrace.compREvX σ i X, ⟨m⟩)
         (SymTrace.compREvX σ' i' X', ⟨m'⟩)
@@ -50,13 +54,13 @@ def InvId (i₀ : CId) (c : ContTr) : Prop :=
 
 /-- Every element of `T` has a counterpart in `T'`, and is related to all elements of `T'`. -/
 def SetRel (A : LVar → LVar → Prop) (B : BId → BId → Prop) (C : CId → CId → Prop)
-    (σ σ' : SymState) (used used' : BId → Bool) (T T' : Set ContTr)
+    (σ σ' : SymState) (used used' : Used) (T T' : Set ContTr)
     : Prop :=
   ∀ c ∈ T, (∀ i₀, ∃ c' ∈ T', InvId i₀ c') ∧ ∀ c' ∈ T', ResRel A B C σ σ' used used' c c'
 
 section
 variable {A : LVar → LVar → Prop} {B : BId → BId → Prop} {C : CId → CId → Prop}
-  {σ σ' : SymState} {used used' : BId → Bool}
+  {σ σ' : SymState} {used used' : Used}
 
 theorem SetRel.empty {T'} : SetRel A B C σ σ' used used' ∅ T' := fun _ h => h.elim
 
@@ -207,6 +211,16 @@ theorem SymState.isConcrete_iff (σ : SymState)
   · exact fun h x hx => h x _ hx rfl
   · rintro h x _ hx rfl; exact h x hx
 
+theorem SymState.removeAll_isConcrete {σ : SymState} (xs : List LVar) (h : σ.isConcrete)
+    : (σ.removeAll xs).isConcrete := by
+  rw [SymState.isConcrete_iff] at h ⊢
+  intro x hx
+  have h1 := (SymState.find_noDups _ _ _).mp hx
+  simp only [SymState.removeAll, SymState.toList, List.toList_toAssocList,
+    List.mem_filter]
+    at h1
+  exact h x ((SymState.find_noDups _ _ _).mpr h1.1)
+
 theorem SymState.insert_isConcrete (x : LVar) (v : Val) (h : σ.isConcrete)
     : (σ.insert x (.val v)).isConcrete := by
   rw [SymState.isConcrete_iff] at h ⊢
@@ -236,10 +250,25 @@ theorem mem_zip_fst {xs Xs : List LVar} {q : LVar × LVar} (h : q ∈ xs.zip Xs)
     : q.1 ∈ xs :=
   (List.of_mem_zip h).1
 
-theorem matchArm_rel (hA : Inj A) (hB : Inj B) (hσ : StRel A B σ σ') {pat : RPat}
-    {v w : Val} {e e' : RExp} (hs : pat.isSource) (ha : pat.altsAgree)
-    (hv : ValRel A B v w) (h : Alpha (ValRel A B) C (updSame A pat.vars) (.e e) (.e e'))
-    : SetRel A B C σ σ' used used' (matchArm σ v pat e) (matchArm σ' w pat e') := by
+/-- The names that a fresh variable adds to the relation are in the new states. -/
+theorem upd_dom {X Y : LVar} {s s' : SVal}
+    : ∀ u v,
+        upd A X Y u v → A u v ∨ u ∈ (σ.insert X s).dom ∧ v ∈ (σ'.insert Y s').dom := by
+  rintro u v (⟨rfl, rfl⟩ | ⟨_, _, h⟩)
+  · exact .inr ⟨SymState.dom_insert.mpr (.inl rfl), SymState.dom_insert.mpr (.inl rfl)⟩
+  · exact .inl h
+
+theorem matchArm_rel (hA : Inj A) (hB : Inj B) (hσ : StRel A B σ σ')
+    (hU : ∀ u v, A u v → used.var u ∧ used'.var v)
+    (hL : ∃ L : List LVar, ∀ x, used'.var x → x ∈ L) {pat : RPat} {v w : Val}
+    {e e' : RExp} (hs : pat.isSource) (ha : pat.altsAgree) (hv : ValRel A B v w)
+    (h : Alpha (ValRel A B) C (updSame A pat.vars) (.e e) (.e e'))
+    : SetRel A B C σ σ' used used' (matchArm σ v pat e used)
+        (matchArm σ' w pat e' used') := by
+  have hl₀ : ∀ {X}, used.var X = false → ∀ v, ¬ A X v := fun h v hv => by
+    rw [(hU _ v hv).1] at h; cases h
+  have hr₀ : ∀ {Y}, used'.var Y = false → ∀ u, ¬ A u Y := fun h u hu => by
+    rw [(hU u _ hu).2] at h; cases h
   rintro _ ⟨Xs, τ, hlen, hfr, hnd, hm, rfl⟩
   rcases pat.vars_cases ha with hp | ⟨x, xs, hp, hx⟩
   · have nil : ∀ Ys : List LVar, Ys.length = pat.vars.length → Ys = [] := by
@@ -260,7 +289,7 @@ theorem matchArm_rel (hA : Inj A) (hB : Inj B) (hσ : StRel A B σ σ') {pat : R
       simp only [hp, List.zip_nil_left, RPat.renameAll, List.foldl_nil, RExp.renameAll]
         at hm' ⊢
       obtain rfl := patMatch_noVars pat hp hm'
-      refine .update hA (fun _ _ h => h) hσ id id
+      refine .update hA (fun _ _ h => h) hσ (fun _ _ h => .inl h) id id
         (h.mono ?_ (fun _ _ h => h) fun _ _ h _ _ => h)
       rw [hp]; unfold updSame; simp
   · have hne : pat.vars ≠ [] := by simp [hp]
@@ -274,11 +303,12 @@ theorem matchArm_rel (hA : Inj A) (hB : Inj B) (hσ : StRel A B σ σ') {pat : R
     have hz : ∀ Ys, ∀ q ∈ xs.zip Ys, q.1 = x := fun Ys q hq => hx _ (mem_zip_fst hq)
     constructor
     · intro i₀
-      obtain ⟨Ys, hl, hn, hY⟩ := exists_fresh (σ'.dom ++ pat.vars ++ e'.declVars) pat.vars.length
+      obtain ⟨L, hL⟩ := hL
+      obtain ⟨Ys, hl, hn, hY⟩ := exists_fresh (σ'.dom ++ pat.vars ++ e'.declVars ++ L) pat.vars.length
       obtain ⟨Y, Ys', rfl⟩ := cons Ys hl
       refine ⟨_, ⟨Y :: Ys', σ'.insert Y (.val w), hl, ?_, hn, ?_, rfl⟩, by simp [InvId]⟩
       · intro X hX; have := hY X hX; simp only [List.mem_append, not_or] at this
-        exact ⟨this.1.1, this.1.2, this.2⟩
+        exact ⟨this.1.1.1, this.1.1.2, this.1.2, Bool.eq_false_iff.mpr (this.2 ∘ hL X)⟩
       · have : Y ≠ x := by rintro rfl; have := hY Y (by simp); simp [hp] at this
         conv_lhs => rw [show pat.vars.zip (Y :: Ys') = (x, Y) :: xs.zip Ys' by rw [hp]; rfl]
         exact patMatch_oneVar pat ha hall hne _ (hz _) this σ' w
@@ -294,9 +324,8 @@ theorem matchArm_rel (hA : Inj A) (hB : Inj B) (hσ : StRel A B σ σ') {pat : R
       rw [e1, patMatch_oneVar pat ha hall hne _ (hz _) hXx] at hm
       rw [e2, patMatch_oneVar pat ha hall hne _ (hz _) hYx] at hm'
       cases hm; cases hm'
-      have hup := upd_of_fresh (R := A) (fun v hv => hX.1 (hσ.mem_left hv))
-        (fun u hu => hY.1 (hσ.mem_right hu))
-      refine .update (hA.upd X Y) hup (hσ.insert_fresh hX.1 hY.1 hv)
+      have hup := upd_of_fresh (R := A) (hl₀ hX.2.2.2) (hr₀ hY.2.2.2)
+      refine .update (hA.upd X Y) hup (hσ.insert_fresh (hl₀ hX.2.2.2) (hr₀ hY.2.2.2) hv) upd_dom
         (SymState.insert_isConcrete X v) (SymState.insert_isConcrete Y w) ?_
       have h' := h.mono (fun _ _ h => h) (C' := C) (fun _ _ h => h)
         (V' := ValRel (upd A X Y) B) fun _ _ h _ _ => h.mono hup fun _ _ h _ _ => h
@@ -312,15 +341,15 @@ theorem matchArm_rel (hA : Inj A) (hB : Inj B) (hσ : StRel A B σ σ') {pat : R
             ite_eq_right (by rintro rfl; simp at h2)]
           exact hup u v h3
       · rw [snd _ hlen]
-        refine fun Z hZ => ⟨fun u v huv e => ?_, (hfr Z hZ).2.2⟩
+        refine fun Z hZ => ⟨fun u v huv e => ?_, (hfr Z hZ).2.2.1⟩
         rcases huv with ⟨rfl, hu⟩ | ⟨h1, h2, h3⟩
         · exact (hfr Z hZ).2.1 (e ▸ hu)
-        · exact (hfr Z hZ).1 (e ▸ hσ.mem_left h3)
+        · exact hl₀ (hfr Z hZ).2.2.2 v (e ▸ h3)
       · rw [snd _ hlen']
-        refine fun Z hZ => ⟨fun u v huv e => ?_, (hfr' Z hZ).2.2⟩
+        refine fun Z hZ => ⟨fun u v huv e => ?_, (hfr' Z hZ).2.2.1⟩
         rcases huv with ⟨rfl, hu⟩ | ⟨h1, h2, h3⟩
         · exact (hfr' Z hZ).2.1 (e ▸ hu)
-        · exact (hfr' Z hZ).1 (e ▸ hσ.mem_right h3)
+        · exact hr₀ (hfr' Z hZ).2.2.2 u (e ▸ h3)
 
 /-! ### All rules -/
 
@@ -378,9 +407,15 @@ theorem forall₂_get {V : Val → Val → Prop} {vs vs' : List Val} (h : List.F
   List.Forall₂.get h hi hi'
 
 /-- All rules of `evalBase`. -/
-theorem evalBase_rel (hA : Inj A) (hB : Inj B) (hσ : StRel A B σ σ') {e e' : RExp}
-    (h : ERel A B C e e') (hf : ∃ b, σ'.containsBId b = false ∧ used' b = false)
+theorem evalBase_rel (hA : Inj A) (hB : Inj B) (hσ : StRel A B σ σ')
+    (hU : ∀ u v, A u v → used.var u ∧ used'.var v)
+    (hL : ∃ L : List LVar, ∀ x, used'.var x → x ∈ L) {e e' : RExp} (h : ERel A B C e e')
+    (hf : ∃ b, σ'.containsBId b = false ∧ used'.bid b = false)
     : SetRel A B C σ σ' used used' (evalBase σ e used) (evalBase σ' e' used') := by
+  have hl₀ : ∀ {X}, used.var X = false → ∀ v, ¬ A X v := fun h v hv => by
+    rw [(hU _ v hv).1] at h; cases h
+  have hr₀ : ∀ {Y}, used'.var Y = false → ∀ u, ¬ A u Y := fun h u hu => by
+    rw [(hU u _ hu).2] at h; cases h
   have hu : ERel A B C RExp.unit RExp.unit := .v (.refl_source _ (by simp))
   cases h with
   | v | cont | tuple | arr | brk => exact .of_empty rfl
@@ -388,21 +423,34 @@ theorem evalBase_rel (hA : Inj A) (hB : Inj B) (hσ : StRel A B σ σ') {e e' : 
   | loop h1 => exact .silent (.lframe h1 h1)
   | x h1 =>
       refine .silent (.v ?_)
-      obtain ⟨s, s', h2, h3, h4⟩ := hσ.find _ _ h1
+      have hd : ValRel A B (SVal.asVal! .sym) (SVal.asVal! .sym) := by
+        refine .refl_source _ ?_
+        rw [show SVal.asVal! .sym = default from Option.get!_none]
+        simp [default, instInhabitedVal.default]
+      rcases hσ.find _ _ h1 with ⟨h2, h3⟩ | ⟨s, s', h2, h3, h4⟩
+      · simp only [SymState.find?] at h2 h3
+        simp only [SymState.find!, h2, h3]
+        exact hd
       simp only [SymState.find?] at h2 h3
       simp only [SymState.find!, h2, h3, Option.get!_some]
       cases s <;> cases s' <;> simp only [SValRel] at h4
-      · refine .refl_source _ ?_
-        rw [show SVal.asVal! .sym = default from Option.get!_none]
-        simp [default, instInhabitedVal.default]
+      · exact hd
       · exact h4
   | @get i i' _ h1 =>
       rintro _ ⟨X, hX, rfl⟩
       constructor
       · intro i₀
-        obtain ⟨Ys, hl, _, hY⟩ := exists_fresh σ'.dom 1
+        obtain ⟨L, hL⟩ := hL
+        obtain ⟨Ys, hl, _, hY⟩ := exists_fresh (σ'.dom ++ L) 1
         match Ys, hl with
-        | [Y], _ => exact ⟨_, ⟨Y, hY Y (by simp), rfl⟩, by simp [InvId]⟩
+        | [Y], _ =>
+            have := hY Y (by simp)
+            simp only [List.mem_append, not_or] at this
+            exact ⟨
+              _,
+              ⟨Y, ⟨this.1, Bool.eq_false_iff.mpr (this.2 ∘ hL Y)⟩, rfl⟩,
+              by simp [InvId]
+            ⟩
       · rintro _ ⟨Y, hY, rfl⟩
         exact .comp h1 hX hY (.x (.inl ⟨rfl, rfl⟩))
   | @not _ a a' h1 =>
@@ -455,9 +503,12 @@ theorem evalBase_rel (hA : Inj A) (hB : Inj B) (hσ : StRel A B σ σ') {e e' : 
             exact .borrow hb hc (.v ⟨h1, .inl ⟨rfl, rfl⟩⟩)
         ⟩
       all_goals exact .of_empty rfl
-  | @block _ _ _ a a' _ h1 =>
+  | @block _ xs xs' a a' xs_xs' h1 =>
       rcases h1.value_cases with ⟨v, v', rfl, rfl, hv⟩ | h1
-      · exact .silent (.v hv)
+      · exact .single
+          (.update hA (fun _ _ h => h) (hσ.removeAll hA xs_xs') (fun _ _ h => .inl h)
+            (SymState.removeAll_isConcrete xs) (SymState.removeAll_isConcrete xs') (.v hv))
+          (by simp)
       · refine .of_empty ?_
         cases a <;> first | rfl | simp at h1
   | @expr _ _ _ a a' s e s' e' hx h1 h2 =>
@@ -470,18 +521,23 @@ theorem evalBase_rel (hA : Inj A) (hB : Inj B) (hσ : StRel A B σ σ') {e e' : 
       · rintro _ ⟨X, hX, rfl⟩
         constructor
         · intro i₀
-          obtain ⟨Ys, hl, _, hY⟩ := exists_fresh (σ'.dom ++ (RExp.block s' e').declVars) 1
+          obtain ⟨L, hL⟩ := hL
+          obtain ⟨Ys, hl, _, hY⟩ := exists_fresh (σ'.dom ++ (RExp.block s' e').declVars ++ L) 1
           match Ys, hl with
           | [Y], _ =>
               have := hY Y (by simp)
               simp only [List.mem_append, not_or] at this
-              exact ⟨_, ⟨Y, this, rfl⟩, by simp [InvId]⟩
+              exact ⟨
+                _,
+                ⟨Y, ⟨this.1.1, this.1.2, Bool.eq_false_iff.mpr (this.2 ∘ hL Y)⟩, rfl⟩,
+                by simp [InvId]
+              ⟩
         · rintro _ ⟨Y, hY, rfl⟩
-          have hX' : ∀ v, ¬ A X v := fun v hv => hX.1 (hσ.mem_left hv)
-          have hY' : ∀ u, ¬ A u Y := fun u hu => hY.1 (hσ.mem_right hu)
-          refine .update (hA.upd X Y) (upd_of_fresh hX' hY') (hσ.insert_fresh hX.1 hY.1 hv)
+          have hX' : ∀ v, ¬ A X v := hl₀ hX.2.2
+          have hY' : ∀ u, ¬ A u Y := hr₀ hY.2.2
+          refine .update (hA.upd X Y) (upd_of_fresh hX' hY') (hσ.insert_fresh hX' hY' hv) upd_dom
             (SymState.insert_isConcrete X v) (SymState.insert_isConcrete Y v') ?_
-          have h3 := (h2.rename_both hX' hY' hX.2 hY.2).mono (fun _ _ h => h) (fun _ _ h => h)
+          have h3 := (h2.rename_both hX' hY' hX.2.1 hY.2.1).mono (fun _ _ h => h) (fun _ _ h => h)
             fun _ _ h _ _ => h.mono (B' := B) (upd_of_fresh hX' hY') fun _ _ h _ _ => h
           simp only [RExp.rename, List.map_nil] at h3
           exact h3.withScope
@@ -504,7 +560,7 @@ theorem evalBase_rel (hA : Inj A) (hB : Inj B) (hσ : StRel A B σ σ') {e e' : 
       · cases h1
         case x x y h1 =>
           exact .single
-            (.update hA (fun _ _ h => h) (hσ.insert hA h1 hv)
+            (.update hA (fun _ _ h => h) (hσ.insert hA h1 hv) (fun _ _ h => .inl h)
               (SymState.insert_isConcrete x v) (SymState.insert_isConcrete y v') hu)
             (by simp)
         all_goals exact .of_empty rfl
@@ -522,7 +578,7 @@ theorem evalBase_rel (hA : Inj A) (hB : Inj B) (hσ : StRel A B σ σ') {e e' : 
             <;> simp only [hm, hm', Option.isSome_none, Option.isSome_some, reduceCtorEq]
                   at this ⊢
             · exact .silent (.mtch (.v hv) h3)
-            · exact matchArm_rel hA hB hσ hs ha hv h2
+            · exact matchArm_rel hA hB hσ hU hL hs ha hv h2
       · refine .of_empty ?_
         cases e1 <;> first | rfl | simp at h1
   | @call _ es es' foo h1 =>
@@ -602,13 +658,15 @@ theorem evalBase_rel (hA : Inj A) (hB : Inj B) (hσ : StRel A B σ σ') {e e' : 
         cases a <;> first | simp at h1; done | (cases o <;> rfl)
 
 /-- Related expressions and states have related results. -/
-theorem eval_rel (hA : Inj A) (hB : Inj B) (hσ : StRel A B σ σ') {e e' : RExp}
-    (h : ERel A B C e e') (hf : ∃ b, σ'.containsBId b = false ∧ used' b = false)
-    (hu : ∀ b, e.containsBId b → used b) (hu' : ∀ b, e'.containsBId b → used' b)
+theorem eval_rel (hA : Inj A) (hB : Inj B) (hσ : StRel A B σ σ')
+    (hU : ∀ u v, A u v → used.var u ∧ used'.var v)
+    (hL : ∃ L : List LVar, ∀ x, used'.var x → x ∈ L) {e e' : RExp} (h : ERel A B C e e')
+    (hf : ∃ b, σ'.containsBId b = false ∧ used'.bid b = false)
+    (hu : ∀ b, e.containsBId b → used.bid b) (hu' : ∀ b, e'.containsBId b → used'.bid b)
     : SetRel A B C σ σ' used used' (eval σ e used) (eval σ' e' used') := by
   rintro ⟨τ, ⟨m⟩⟩ hm
   obtain ⟨m₀, hc, rfl⟩ := (mem_eval_iff σ e τ m).mp hm
-  have hr := evalBase_rel (used := used) (used' := used') hA hB hσ (decompose_rel h).1 hf _ hc
+  have hr := evalBase_rel (used := used) (used' := used') hA hB hσ hU hL (decompose_rel h).1 hf _ hc
   constructor
   · intro i₀
     obtain ⟨⟨τ', ⟨m'⟩⟩, h1, h2⟩ := hr.1 i₀
@@ -619,14 +677,14 @@ theorem eval_rel (hA : Inj A) (hB : Inj B) (hσ : StRel A B σ σ') {e e' : RExp
     -- the context is related for the extended relations as well
     have ctx : ∀ {A' : LVar → LVar → Prop} {B' : BId → BId → Prop} {C' : CId → CId → Prop},
         (∀ u v, A u v → A' u v)
-        → (∀ b c, B b c → used b → used' c → B' b c)
+        → (∀ b c, B b c → used.bid b → used'.bid c → B' b c)
         → (∀ i j, C i j → C' i j) → ERel A' B' C' m₀ m₀'
         → ERel A' B' C' ((decompose e).2 m₀) ((decompose e').2 m₀') := by
       intro A' B' C' hA' hB' hC' hm
       have h' : ERel A' B' C' e e' := Alpha.mono h hA' hC' fun v w hv h1 h2 =>
         hv.mono hA' fun b c hbc hb hc => hB' b c hbc (hu b (h1 b hb)) (hu' c (h2 c hc))
       exact (decompose_rel h').2 _ _ hm
-    have rfl' : ∀ b c, B b c → used b → used' c → B b c := fun _ _ h _ _ => h
+    have rfl' : ∀ b c, B b c → used.bid b → used'.bid c → B b c := fun _ _ h _ _ => h
     cases hr with
     | silent hm => exact .silent (ctx (fun _ _ h => h) rfl' (fun _ _ h => h) hm)
     | borrow hb hb' hm =>
@@ -634,14 +692,14 @@ theorem eval_rel (hA : Inj A) (hB : Inj B) (hσ : StRel A B σ σ') {e e' : RExp
           (ctx (fun _ _ h => h) (fun b c h h1 h2 => ?_) (fun _ _ h => h) hm)
         exact .inr
           ⟨by rintro rfl; simp [hb.2] at h1, by rintro rfl; simp [hb'.2] at h2, h⟩
-    | update hA' hAA hσ' h1 h2 hm =>
-        exact .update hA' hAA hσ' h1 h2 (ctx hAA rfl' (fun _ _ h => h) hm)
+    | update hA' hAA hσ' hd h1 h2 hm =>
+        exact .update hA' hAA hσ' hd h1 h2 (ctx hAA rfl' (fun _ _ h => h) hm)
     | panic hm => exact .panic (ctx (fun _ _ h => h) rfl' (fun _ _ h => h) hm)
     | ret hv hm => exact .ret hv (ctx (fun _ _ h => h) rfl' (fun _ _ h => h) hm)
     | inv hv hm =>
         exact .inv hv fun C' hC hi => ctx (fun _ _ h => h) rfl' hC (hm C' hC hi)
     | comp hC hX hX' hm =>
-        exact .comp hC hX hX' (ctx (upd_of_fresh (fun v hv => hX (hσ.mem_left hv))
-          (fun u hu => hX' (hσ.mem_right hu))) rfl' (fun _ _ h => h) hm)
+        exact .comp hC hX hX' (ctx (upd_of_fresh (fun v hv => by have := (hU _ _ hv).1; simp [hX.2] at this)
+          (fun u hu => by have := (hU _ _ hu).2; simp [hX'.2] at this)) rfl' (fun _ _ h => h) hm)
 
 end

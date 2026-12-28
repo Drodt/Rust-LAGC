@@ -22,8 +22,7 @@ open RStmt
 
   This follows the old version in the paper and only serves as a baseline.
 -/
-def evalOld (σ : SymState) (e : RExp) (used : BId → Bool := fun _ => false)
-    : Set ContTr :=
+def evalOld (σ : SymState) (e : RExp) (used : Used := .none) : Set ContTr :=
   match e with
   -- val
   | .v _ => ∅
@@ -35,14 +34,15 @@ def evalOld (σ : SymState) (e : RExp) (used : BId → Bool := fun _ => false)
   | .not (.v _) => panic! "only boolean values are allowed"
   | .not e' => replaceCont (evalOld σ e' used) .not
   -- block
-  | .block [] (.v vl) _ => {(singleton σ, ⟨.v vl⟩)}
+  | .block [] (.v vl) xs => {([.state σ, .state (σ.removeAll xs)], ⟨.v vl⟩)}
   | .block [] e2 xs => replaceCont (evalOld σ e2 used) (.block [] · xs)
   | .block (.decl x (.v vl) :: s) e2 xs =>
       {(
         [TraceElem.state σ, TraceElem.state (σ.insert x' (.val vl))],
         ⟨.block (s.map (RStmt.rename · x x')) (e2.rename x x') (xs ++ [x'])⟩
       ) |
-        (x' : RVar) (_ : x' ∉ σ.dom ∧ x' ∉ (RExp.block s e2).declVars)
+        (x' : RVar)
+        (_ : x' ∉ σ.dom ∧ x' ∉ (RExp.block s e2).declVars ∧ used.var x' = false)
       }
   | .block (.decl x e :: s) e2 xs =>
       replaceCont (evalOld σ e used) (fun y => .block (.decl x y :: s) e2 xs)
@@ -52,13 +52,13 @@ def evalOld (σ : SymState) (e : RExp) (used : BId → Bool := fun _ => false)
   -- ref s
   | .refS (.x y) =>
       {(singleton σ, ⟨.v (.refS (Place.pV y) b)⟩) |
-        (b : BId) (_ : σ.containsBId b = false ∧ used b = false)
+        (b : BId) (_ : σ.containsBId b = false ∧ used.bid b = false)
       }
   | .refS e' => replaceCont (evalOld σ e' used) .refS
   -- ref m
   | .refM (.x y) =>
       {(singleton σ, ⟨.v (.refM (Place.pV y) b)⟩) |
-        (b : BId) (_ : σ.containsBId b = false ∧ used b = false)
+        (b : BId) (_ : σ.containsBId b = false ∧ used.bid b = false)
       }
   | .refM e' => replaceCont (evalOld σ e' used) .refM
   -- addition
@@ -171,7 +171,10 @@ def evalOld (σ : SymState) (e : RExp) (used : BId → Bool := fun _ => false)
           match es.mapM RExp.asValue with
           | some vs => {([.event σ (EventMarker.invEv foo i vs) σ], ⟨.get i⟩) | (i : CId)}
           | none => panic! "unreachable: tuple element is neither a value nor evaluable"
-  | .get i => {(SymTrace.compREvX σ i X, ⟨.x X⟩) | (X : LVar) (_ : ¬ X ∈ σ.dom)}
+  | .get i =>
+      {(SymTrace.compREvX σ i X, ⟨.x X⟩) |
+        (X : LVar) (_ : X ∉ σ.dom ∧ used.var X = false)
+      }
   | .ret (.v vl) => {(SymTrace.retEv σ vl, ⟨.unit⟩)}
   | .ret e => replaceCont (evalOld σ e used) .ret
   | .brk lbl e => replaceCont (evalOld σ e used) (.brk lbl ·)
@@ -185,7 +188,7 @@ def evalOld (σ : SymState) (e : RExp) (used : BId → Bool := fun _ => false)
   | .tplField e n => replaceCont (evalOld σ e used) (.tplField · n)
   | .mtch (.v vl) (⟨pat, e⟩ :: arms) =>
       match patMatch pat σ vl with
-      | some _ => matchArm σ vl pat e
+      | some _ => matchArm σ vl pat e used
       | none => {(singleton σ, ⟨.mtch (.v vl) arms⟩)}
   | .mtch e arms => replaceCont (evalOld σ e used) (.mtch · arms)
   | _ => panic! "unreachable"

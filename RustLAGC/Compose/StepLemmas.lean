@@ -65,6 +65,35 @@ def SymTrace.base (sh : SymTrace) : SymTrace :=
   | some (.state _) => sh.dropLast
   | _ => sh
 
+/-- `sh ++ [σ]` mentions the variables of `sh` and `σ`. -/
+theorem SymTrace.containsVar_state (sh : SymTrace) (σ : SymState) (x : LVar)
+    : containsVar (sh ++ [.state σ]) x ↔ sh.containsVar x ∨ x ∈ σ.dom := by
+  have h : ∀ sh sh' : SymTrace, states (sh ++ sh') = states sh ++ states sh' := by
+    intro sh sh'
+    induction sh with
+    | nil => rfl
+    | cons te sh ih => cases te <;> simp [ih, -SymState.dom]
+  simp [containsVar, h, -SymState.dom]
+
+/-- Replacing the last state `σ` by an event that starts in `σ` keeps all variables. -/
+theorem SymTrace.containsVar_event {sh : SymTrace} {σ : SymState} (hl : sh.last? = some σ)
+    (ev : EventMarker) (τ : SymState) (x : LVar)
+    : containsVar (sh.base ++ [.event σ ev τ]) x ↔ sh.containsVar x ∨ x ∈ τ.dom := by
+  have h : ∀ sh sh' : SymTrace, states (sh ++ sh') = states sh ++ states sh' := by
+    intro sh sh'
+    induction sh with
+    | nil => rfl
+    | cons te sh ih => cases te <;> simp [ih, -SymState.dom]
+  rcases List.eq_nil_or_concat sh with rfl | ⟨l, a, rfl⟩
+  · simp at hl
+  · rw [List.concat_eq_append] at hl ⊢
+    cases a <;> simp [SymTrace.last?] at hl <;> subst hl
+      <;> simp [base, containsVar, h, -SymState.dom, or_assoc]
+
+theorem SymTrace.containsVar_finite (sh : SymTrace)
+    : ∃ L : List LVar, ∀ x, sh.containsVar x → x ∈ L :=
+  ⟨sh.states.flatMap (·.dom), by simp [containsVar, -SymState.dom]⟩
+
 theorem SymTrace.events_base (sh : SymTrace) : sh.base.events = sh.events := by
   unfold base
   split
@@ -311,6 +340,14 @@ theorem compR_intro {sh : SymTrace} {σ : SymState} (i : CId) {X : LVar} {v : Va
 /-- The state after the parameters `Xs` have been bound to `vs`. -/
 def SymState.insertAll (σ : SymState) (Xs : List LVar) (vs : List Val) : SymState :=
   (Xs.zip vs).foldl (fun σ Xv => σ.insert Xv.1 (.val Xv.2)) σ
+
+theorem SymState.mem_insertAll {x : LVar} (Xs : List LVar) (vs : List Val) {σ : SymState}
+    (h : x ∈ σ.dom)
+    : x ∈ (σ.insertAll Xs vs).dom := by
+  unfold insertAll
+  induction Xs.zip vs generalizing σ with
+  | nil => exact h
+  | cons p l ih => exact ih (SymState.dom_insert.mpr (.inr h))
 
 theorem ConcrMap.fill_introSymVars (ρ : ConcrMap) {Xs : List LVar} {vs : List Val}
     (h : List.Forall₂ (fun X v => ρ.find? X = some v) Xs vs) (hn : Xs.Nodup)

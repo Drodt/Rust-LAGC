@@ -308,11 +308,17 @@ def SValRel (A : LVar → LVar → Prop) (B : BId → BId → Prop) : SVal → S
   | .val v, .val w => ValRel A B v w
   | _, _ => False
 
-/-- Two states are equal up to names, where `A` relates exactly the variables of both. -/
+/--
+  Two states are equal up to names. `A` relates all variables of both. It also relates the variables that
+  rule (40) has dropped, since references can still mention them; they are in neither of the states.
+-/
 structure StRel (A : LVar → LVar → Prop) (B : BId → BId → Prop) (σ σ' : SymState)
     : Prop where
   find
-    : ∀ u v, A u v → ∃ s s', σ.find? u = some s ∧ σ'.find? v = some s' ∧ SValRel A B s s'
+    : ∀ u v,
+        A u v
+        → (σ.find? u = none ∧ σ'.find? v = none)
+          ∨ ∃ s s', σ.find? u = some s ∧ σ'.find? v = some s' ∧ SValRel A B s s'
   left : ∀ u ∈ σ.dom, ∃ v, A u v
   right : ∀ v ∈ σ'.dom, ∃ u, A u v
 
@@ -365,17 +371,16 @@ variable {A A' : LVar → LVar → Prop} {B B' : BId → BId → Prop} {σ σ' :
 
 theorem StRel.symm (h : StRel A B σ σ') : StRel (flip A) (flip B) σ' σ where
   find u v huv := by
-    obtain ⟨s, s', h1, h2, h3⟩ := h.find v u huv
-    exact ⟨s', s, h2, h1, h3.symm⟩
+    rcases h.find v u huv with ⟨h1, h2⟩ | ⟨s, s', h1, h2, h3⟩
+    · exact .inl ⟨h2, h1⟩
+    · exact .inr ⟨s', s, h2, h1, h3.symm⟩
   left := h.right
   right := h.left
 
-theorem StRel.mem_left (h : StRel A B σ σ') {u v} (huv : A u v) : u ∈ σ.dom := by
-  obtain ⟨s, _, hs, _⟩ := h.find u v huv
-  exact SymState.mem_dom.mpr ⟨s, hs⟩
-
-theorem StRel.mem_right (h : StRel A B σ σ') {u v} (huv : A u v) : v ∈ σ'.dom :=
-  h.symm.mem_left huv
+theorem StRel.mem_iff (h : StRel A B σ σ') {u v} (huv : A u v)
+    : u ∈ σ.dom ↔ v ∈ σ'.dom := by
+  rw [SymState.mem_dom, SymState.mem_dom]
+  rcases h.find u v huv with ⟨h1, h2⟩ | ⟨s, s', h1, h2, _⟩ <;> simp [h1, h2, -SymState.find?]
 
 theorem SymState.containsBId_of_find {σ : SymState} {x s b} (h : σ.find? x = some s)
     (hb : s.containsBId b)
@@ -388,7 +393,7 @@ theorem StRel.mono (h : StRel A B σ σ')
     (hB : ∀ b c, B b c → σ.containsBId b → σ'.containsBId c → B' b c)
     : StRel A B' σ σ' where
   find u v huv := by
-    obtain ⟨s, s', h1, h2, h3⟩ := h.find u v huv
+    refine (h.find u v huv).imp id fun ⟨s, s', h1, h2, h3⟩ => ?_
     exact ⟨s, s', h1, h2, h3.mono (fun _ _ h => h) fun b c hbc hb hc =>
       hB b c hbc (SymState.containsBId_of_find h1 hb) (SymState.containsBId_of_find h2 hc)⟩
   left := h.left
@@ -398,18 +403,18 @@ theorem upd_of_fresh {R : α → β → Prop} {x y} (hx : ∀ v, ¬ R x v) (hy :
     : ∀ u v, R u v → upd R x y u v :=
   fun u v h => .inr ⟨fun e => hx v (e ▸ h), fun e => hy u (e ▸ h), h⟩
 
-theorem StRel.insert_fresh (h : StRel A B σ σ') {X Y s s'} (hX : X ∉ σ.dom)
-    (hY : Y ∉ σ'.dom) (hs : SValRel A B s s')
+theorem StRel.insert_fresh (h : StRel A B σ σ') {X Y s s'} (hX : ∀ v, ¬ A X v)
+    (hY : ∀ u, ¬ A u Y) (hs : SValRel A B s s')
     : StRel (upd A X Y) B (σ.insert X s) (σ'.insert Y s') := by
-  have hup := upd_of_fresh (R := A) (fun v hv => hX (h.mem_left hv)) (fun u hu => hY (h.mem_right hu))
+  have hup := upd_of_fresh (R := A) hX hY
   refine ⟨?_, ?_, ?_⟩
   · rintro u v (⟨rfl, rfl⟩ | ⟨h1, h2, h3⟩)
-    · exact ⟨s, s', by simp [SymState.find?_insert, -SymState.find?, -SymState.insert],
+    · exact .inr ⟨s, s', by simp [SymState.find?_insert, -SymState.find?, -SymState.insert],
         by simp [SymState.find?_insert, -SymState.find?, -SymState.insert],
         hs.mono hup fun _ _ h _ _ => h⟩
-    · obtain ⟨t, t', h4, h5, h6⟩ := h.find u v h3
-      exact ⟨t, t', by rw [SymState.find?_insert, ite_eq_right h1, h4],
-        by rw [SymState.find?_insert, ite_eq_right h2, h5], h6.mono hup fun _ _ h _ _ => h⟩
+    · rw [SymState.find?_insert, SymState.find?_insert, ite_eq_right h1, ite_eq_right h2]
+      refine (h.find u v h3).imp id fun ⟨t, t', h4, h5, h6⟩ => ?_
+      exact ⟨t, t', h4, h5, h6.mono hup fun _ _ h _ _ => h⟩
   · intro u hu
     rcases SymState.dom_insert.mp hu with rfl | hu
     · exact ⟨Y, .inl ⟨rfl, rfl⟩⟩
@@ -427,7 +432,7 @@ theorem StRel.insert (h : StRel A B σ σ') (hA : Inj A) {x y s s'} (hxy : A x y
     by_cases hu : u = x
     · subst hu
       obtain rfl := hA.1 _ _ _ hxy huv
-      exact ⟨s, s', by simp, by simp, hs⟩
+      exact .inr ⟨s, s', by simp, by simp, hs⟩
     · have hv : v ≠ y := fun e => hu (hA.2 _ _ _ huv (e ▸ hxy))
       simpa [hu, hv, -SymState.find?] using h.find u v huv
   · rcases SymState.dom_insert.mp hu with rfl | hu
@@ -436,5 +441,49 @@ theorem StRel.insert (h : StRel A B σ σ') (hA : Inj A) {x y s s'} (hxy : A x y
   · rcases SymState.dom_insert.mp hv with rfl | hv
     · exact ⟨x, hxy⟩
     · exact h.right v hv
+
+theorem SymState.find?_removeAll (σ : SymState) (xs : List LVar) (x : LVar)
+    : (σ.removeAll xs).find? x = if x ∈ xs then none else σ.find? x := by
+  have key : ∀ s, (σ.removeAll xs).find? x = some s ↔ σ.find? x = some s ∧ x ∉ xs := by
+    intro s
+    rw [SymState.find_noDups, SymState.find_noDups]
+    simp [SymState.removeAll, SymState.toList]
+  split
+  · refine Option.eq_none_iff_forall_ne_some.mpr fun s hs => ?_
+    exact ((key s).mp hs).2 ‹_›
+  · refine Option.ext fun s => ?_
+    rw [key s]
+    exact and_iff_left ‹_›
+
+/-- Rule (40): the relation of the names stays, since references can still mention the variables. -/
+theorem StRel.removeAll (h : StRel A B σ σ') (hA : Inj A) {xs xs'}
+    (hx : List.Forall₂ A xs xs')
+    : StRel A B (σ.removeAll xs) (σ'.removeAll xs') := by
+  have mem : ∀ u v, A u v → (u ∈ xs ↔ v ∈ xs') := by
+    intro u v huv
+    induction hx with
+    | nil => simp
+    | cons h1 _ ih =>
+        rw [List.mem_cons, List.mem_cons, ih]
+        refine or_congr_left ⟨?_, ?_⟩
+        · rintro rfl; exact hA.1 _ _ _ huv h1
+        · rintro rfl; exact hA.2 _ _ _ huv h1
+  have dom : ∀ (σ : SymState) xs u, u ∈ (σ.removeAll xs).dom → u ∈ σ.dom := by
+    intro σ xs u hu
+    rw [SymState.mem_dom, SymState.find?_removeAll] at hu
+    obtain ⟨s, hu⟩ := hu
+    split at hu
+    · cases hu
+    · exact SymState.mem_dom.mpr ⟨s, hu⟩
+  refine ⟨
+    fun u v huv => ?_,
+    fun u hu => h.left u (dom _ _ _ hu),
+    fun v hv => h.right v (dom _ _ _ hv)
+  ⟩
+  rw [SymState.find?_removeAll, SymState.find?_removeAll]
+  by_cases hu : u ∈ xs
+  · exact .inl ⟨ite_eq_left hu, ite_eq_left ((mem u v huv).mp hu)⟩
+  · rw [ite_eq_right hu, ite_eq_right (hu ∘ (mem u v huv).mpr)]
+    exact h.find u v huv
 
 end

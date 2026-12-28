@@ -109,7 +109,7 @@ theorem ConcrMap.empty_isFor {σ : SymState} (h : σ.isConcrete)
 /-- Steps that neither change the state nor emit an event: variables, operators, `if`, loops, ... -/
 theorem Step.silent {P : RProg} {sh : SymTrace} {σ : SymState} {e : RExp} {m : ContMarker}
     {k} (hw : _root_.wf sh) (hl : sh.last? = some σ) (hr : sh.running)
-    (h : (singleton σ, m) ∈ _root_.eval σ e (Config.containsBId ⟨sh, ⟨e⟩ :: k⟩))
+    (h : (singleton σ, m) ∈ _root_.eval σ e (Config.used ⟨sh, ⟨e⟩ :: k⟩))
     : Step P ⟨sh, ⟨e⟩ :: k⟩ ⟨sh, m :: k⟩ := by
   have hc := last_isConcrete hw hl
   refine .eval hl hr ⟨_, .empty, h, ?_, ?_, hw⟩
@@ -120,7 +120,7 @@ theorem Step.silent {P : RProg} {sh : SymTrace} {σ : SymState} {e : RExp} {m : 
 /-- Steps that change the state: assignments, declarations, matches. -/
 theorem Step.update {P : RProg} {sh : SymTrace} {σ σ' : SymState} {e : RExp}
     {m : ContMarker} {k} (hw : _root_.wf sh) (hl : sh.last? = some σ) (hr : sh.running)
-    (h : ([.state σ, .state σ'], m) ∈ _root_.eval σ e (Config.containsBId ⟨sh, ⟨e⟩ :: k⟩))
+    (h : ([.state σ, .state σ'], m) ∈ _root_.eval σ e (Config.used ⟨sh, ⟨e⟩ :: k⟩))
     (hw' : _root_.wf (sh ++ [.state σ']))
     : Step P ⟨sh, ⟨e⟩ :: k⟩ ⟨sh ++ [.state σ'], m :: k⟩ := by
   have hc := last_isConcrete hw hl
@@ -156,8 +156,9 @@ theorem chop_event {sh sh' : SymTrace} {σ σ' : SymState} {ev : EventMarker}
   · cases h
 
 /-- Rule (51) only applies right after an invocation. -/
-theorem Extend.invoked {sh sh' : SymTrace} {σ : SymState} {foo : RFunc} {m : ContMarker}
-    (h : Extend sh (evalFn σ foo) sh' m)
+theorem Extend.invoked {sh sh' : SymTrace} {σ : SymState} {foo : RFunc} {used : Used}
+    {m : ContMarker}
+    (h : Extend sh (evalFn σ foo used) sh' m)
     : ∃ f i vs, (SymTrace.events sh).getLast? = some (.invEv f i vs) := by
   obtain ⟨τ, ρ, ⟨i, Xs, _, _, _, _, hτ⟩, _, hc, hw⟩ := h
   obtain ⟨rfl, _⟩ := Prod.mk.inj hτ
@@ -238,7 +239,7 @@ private theorem callId
           by decide,
           by decide,
           by decide,
-          by simp [RExp.declVars, RExp.unit],
+          by simp [RExp.declVars, RExp.unit]; decide,
           by simp [RExp.rename, RStmt.rename, RExp.unit]
         ⟩,
         by decide,
@@ -266,7 +267,7 @@ private theorem callId
   · rw [eval_eq_nextExp _ _ (by simp)]; simp [nextExp, evalBase]
   · rw [eval_eq_nextExp _ _ (by simp [RExp.unit])]; simp [nextExp, evalBase]
   · rw [eval_eq_nextExp _ _ (by simp [RExp.unit])]; simp [nextExp, evalBase]
-  · rw [eval_eq_nextExp _ _ (by simp)]; simp [nextExp, evalBase]
+  · rw [eval_eq_nextExp _ _ (by simp)]; simp [nextExp, evalBase]; decide
   · rw [eval_eq_nextExp _ _ (by simp)]; simp [nextExp, evalBase]
 
 -- The two results above are therefore elements of `Tr`

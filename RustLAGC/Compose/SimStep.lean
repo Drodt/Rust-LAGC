@@ -119,18 +119,19 @@ theorem Sim.fresh_bid (h : Sim xs A B C σ σ' sh sh' k k')
 /-- Rules (50) and (52): the evaluation of the top of the stack. -/
 theorem Sim.eval {e e' : RExp} (h : Sim xs A B C σ σ' sh sh' (⟨e⟩ :: k) (⟨e'⟩ :: k'))
     (hmode : EvalMode sh) {s : SymTrace} {m : ContMarker}
-    (hx : Extend sh (_root_.eval σ e (Config.containsBId ⟨sh, ⟨e⟩ :: k⟩)) s m)
-    : (∃ s' m',
-        Extend sh' (_root_.eval σ' e' (Config.containsBId ⟨sh', ⟨e'⟩ :: k'⟩)) s' m')
+    (hx : Extend sh (_root_.eval σ e (Config.used ⟨sh, ⟨e⟩ :: k⟩)) s m)
+    : (∃ s' m', Extend sh' (_root_.eval σ' e' (Config.used ⟨sh', ⟨e'⟩ :: k'⟩)) s' m')
       ∧ ∀ s' m',
-          Extend sh' (_root_.eval σ' e' (Config.containsBId ⟨sh', ⟨e'⟩ :: k'⟩)) s' m'
+          Extend sh' (_root_.eval σ' e' (Config.used ⟨sh', ⟨e'⟩ :: k'⟩)) s' m'
           → ∃ A' B' C' τ τ', Sim xs A' B' C' τ τ' s s' (m :: k) (m' :: k') := by
   obtain ⟨t, ρ, ht, hρ, hs, hw⟩ := hx
   have hstack := h.stack
   rw [List.forall₂_cons] at hstack
-  have hr := eval_rel (used := Config.containsBId ⟨sh, ⟨e⟩ :: k⟩)
-    (used' := Config.containsBId ⟨sh', ⟨e'⟩ :: k'⟩) h.injA h.injB h.state hstack.1 h.symm.fresh_bid
-    (fun b hb => by simp [Config.containsBId, hb]) (fun b hb => by simp [Config.containsBId, hb])
+  have hr := eval_rel (used := Config.used ⟨sh, ⟨e⟩ :: k⟩)
+    (used' := Config.used ⟨sh', ⟨e'⟩ :: k'⟩) h.injA h.injB h.state h.vars
+    (SymTrace.containsVar_finite sh') hstack.1 h.symm.fresh_bid
+    (fun b hb => by simp [Config.used, Config.containsBId, hb])
+    (fun b hb => by simp [Config.used, Config.containsBId, hb])
     _ ht
   constructor
   · obtain ⟨i₀, hi₀⟩ := exists_fresh_cid sh'.events
@@ -146,34 +147,42 @@ theorem StRel.insertAll {Xs Xs' : List LVar} {vs vs' : List Val} (hA : Inj A)
     (h : StRel A B σ σ') {V : Val → Val → Prop} (hV : ∀ v w, V v w → ValRel A B v w)
     (hv : List.Forall₂ V vs vs') (hl : Xs.length = vs.length)
     (hl' : Xs'.length = vs'.length) (hn : Xs.Nodup) (hn' : Xs'.Nodup)
-    (hX : ∀ X ∈ Xs, X ∉ σ.dom) (hX' : ∀ X ∈ Xs', X ∉ σ'.dom)
+    (hX : ∀ X ∈ Xs, ∀ v, ¬ A X v) (hX' : ∀ X ∈ Xs', ∀ u, ¬ A u X)
     : ∃ A' : LVar → LVar → Prop,
         Inj A'
         ∧ (∀ u v, A u v → A' u v)
         ∧ StRel A' B (σ.insertAll Xs vs) (σ'.insertAll Xs' vs')
+        ∧ (∀ u v,
+            A' u v → A u v ∨ u ∈ (σ.insertAll Xs vs).dom ∧ v ∈ (σ'.insertAll Xs' vs').dom)
         ∧ ∀ p ∈ Xs.zip Xs', A' p.1 p.2 := by
   induction hv generalizing A σ σ' Xs Xs' with
   | nil =>
       obtain rfl := List.length_eq_zero_iff.mp hl
       obtain rfl := List.length_eq_zero_iff.mp hl'
-      exact ⟨A, hA, fun _ _ h => h, h, by simp⟩
+      exact ⟨A, hA, fun _ _ h => h, h, fun _ _ h => .inl h, by simp⟩
   | @cons v v' vs vs' h1 h2 ih =>
       match Xs, Xs' with
       | X :: Xs, X' :: Xs' =>
           rw [List.nodup_cons] at hn hn'
-          have hAA := upd_of_fresh (R := A) (fun v hv => hX X (by simp) (h.mem_left hv))
-            (fun u hu => hX' X' (by simp) (h.mem_right hu))
-          have hf : ∀ {σ : SymState} {X} {Xs : List LVar} {v : Val}, X ∉ Xs
-              → (∀ Y ∈ X :: Xs, Y ∉ σ.dom) → ∀ Y ∈ Xs, Y ∉ (σ.insert X (.val v)).dom := by
-            intro σ X Xs v hn hX Y hY hd
-            rcases SymState.dom_insert.mp hd with rfl | hd
-            · exact hn hY
-            · exact hX Y (by simp [hY]) hd
-          obtain ⟨A', h3, h4, h5, h6⟩ := ih (hA.upd X X') (h.insert_fresh (s := .val v) (s' := .val v')
+          have hAA := upd_of_fresh (R := A) (hX X (by simp)) (hX' X' (by simp))
+          have hl₁ : ∀ Y ∈ Xs, ∀ v, ¬ upd A X X' Y v := by
+            rintro Y hY v (⟨rfl, _⟩ | ⟨_, _, h⟩)
+            · exact hn.1 hY
+            · exact hX Y (by simp [hY]) v h
+          have hr₁ : ∀ Y ∈ Xs', ∀ u, ¬ upd A X X' u Y := by
+            rintro Y hY u (⟨_, rfl⟩ | ⟨_, _, h⟩)
+            · exact hn'.1 hY
+            · exact hX' Y (by simp [hY]) u h
+          obtain ⟨A', h3, h4, h5, hd, h6⟩ := ih (hA.upd X X') (h.insert_fresh (s := .val v) (s' := .val v')
             (hX X (by simp)) (hX' X' (by simp)) (hV _ _ h1))
             (fun v w h => (hV v w h).mono hAA fun _ _ h _ _ => h) (by simpa using hl) (by simpa using hl')
-            hn.2 hn'.2 (hf hn.1 hX) (hf hn'.1 hX')
-          refine ⟨A', h3, fun u v h => h4 u v (hAA u v h), h5, ?_⟩
+            hn.2 hn'.2 hl₁ hr₁
+          refine ⟨A', h3, fun u v h => h4 u v (hAA u v h), h5, fun u v h => ?_, ?_⟩
+          · refine (hd u v h).elim (fun h => ?_) .inr
+            rcases h with ⟨rfl, rfl⟩ | ⟨_, _, h⟩
+            · exact .inr ⟨SymState.mem_insertAll Xs vs (SymState.dom_insert.mpr (.inl rfl)),
+                SymState.mem_insertAll Xs' vs' (SymState.dom_insert.mpr (.inl rfl))⟩
+            · exact .inl h
           simp only [List.zip_cons_cons, List.mem_cons, forall_eq_or_imp]
           exact ⟨h4 _ _ (.inl ⟨rfl, rfl⟩), h6⟩
       | [], _ => simp at hl
@@ -214,16 +223,20 @@ theorem renVar_zip {par Xs Xs' : List LVar} (hl : Xs.length = par.length)
 
 theorem Sim.call {P : RProg} (hP : P.wf) (h : Sim xs A B C σ σ' sh sh' k k') {foo : RFunc}
     (hf : foo ∈ P.main :: P.foo) {s : SymTrace} {m : ContMarker}
-    (hx : Extend sh (evalFn σ foo) s m)
-    : (∃ s' m', Extend sh' (evalFn σ' foo) s' m')
+    (hx : Extend sh (evalFn σ foo (Config.used ⟨sh, k⟩)) s m)
+    : (∃ s' m', Extend sh' (evalFn σ' foo (Config.used ⟨sh', k'⟩)) s' m')
       ∧ ∀ foo' ∈ P.main :: P.foo,
           ∀ s' m',
-            Extend sh' (evalFn σ' foo') s' m'
+            Extend sh' (evalFn σ' foo' (Config.used ⟨sh', k'⟩)) s' m'
             → ∃ A' B' C' τ τ', Sim xs A' B' C' τ τ' s s' (m :: k) (m' :: k') := by
   have hc := last_isConcrete h.wf h.lastState
   have hc' := last_isConcrete h.wf' h.lastState'
   have hall : ∀ (Xs : List LVar) (σ : SymState), Xs.all (¬σ.dom.contains ·) ↔ ∀ X ∈ Xs, X ∉ σ.dom := by
     simp [-SymState.dom]
+  have hnl : ∀ {X}, sh.containsVar X = false → ∀ v, ¬ A X v := fun h1 v hv => by
+    rw [(h.vars _ v hv).1] at h1; cases h1
+  have hnr : ∀ {X}, sh'.containsVar X = false → ∀ u, ¬ A u X := fun h1 u hu => by
+    rw [(h.vars u _ hu).2] at h1; cases h1
   obtain ⟨t, ρ, ⟨i, Xs, hl, hX, hn, hXf, heq⟩, hρ, hs, hw⟩ := hx
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj heq
   have hl : Xs.length = foo.par.length := by simpa using hl
@@ -242,12 +255,14 @@ theorem Sim.call {P : RProg} (hP : P.wf) (h : Sim xs A B C σ σ' sh sh' k k') {
     cases this with
     | inv hi hv => exact ⟨_, _, rfl, hi, hv⟩
   constructor
-  · obtain ⟨Xs', h1, h2, h3⟩ := exists_fresh (σ'.dom ++ foo.par ++ foo.exp.declVars) foo.par.length
+  · obtain ⟨L, hL⟩ := SymTrace.containsVar_finite sh'
+    obtain ⟨Xs', h1, h2, h3⟩ := exists_fresh (σ'.dom ++ foo.par ++ foo.exp.declVars ++ L) foo.par.length
     simp only [List.mem_append, not_or] at h3
-    obtain ⟨s', ρ', h4, h5, h6⟩ := invR_intro (Xs := Xs') h.lastState' (fun X hX => (h3 X hX).1.1) h2
+    obtain ⟨s', ρ', h4, h5, h6⟩ := invR_intro (Xs := Xs') h.lastState' (fun X hX => (h3 X hX).1.1.1) h2
       (by rw [← hv.length_eq, ← hlv, hl, h1]) h.wf' hev' hp
-    exact ⟨s', _, _, ρ', ⟨i', Xs', by simpa using h1, (hall _ _).mpr fun X hX => (h3 X hX).1.1, h2,
-      fun X hX => ⟨(h3 X hX).1.2, (h3 X hX).2⟩, rfl⟩, h4, h5, h6⟩
+    exact ⟨s', _, _, ρ', ⟨i', Xs', by simpa using h1, (hall _ _).mpr fun X hX => (h3 X hX).1.1.1, h2,
+      fun X hX => ⟨(h3 X hX).1.1.2, (h3 X hX).1.2,
+        Bool.eq_false_iff.mpr ((h3 X hX).2 ∘ hL X)⟩, rfl⟩, h4, h5, h6⟩
   · rintro foo' hf' s' m' ⟨t', ρ', ⟨j, Xs', hl', hX', hn', hXf', heq⟩, hρ', hs', hw'⟩
     obtain ⟨rfl, rfl⟩ := Prod.mk.inj heq
     have hl' : Xs'.length = foo'.par.length := by simpa using hl'
@@ -275,14 +290,15 @@ theorem Sim.call {P : RProg} (hP : P.wf) (h : Sim xs A B C σ σ' sh sh' k k') {
             · exact absurd hfg (hn.1 f hf₁)
             · exact ih hn.2 f hf₁ g hg₁ hfg
       exact key _ hP.2.1 _ hf _ hf' (by assumption)
-    obtain ⟨A', hA', hAA, hst, hz⟩ := h.state.insertAll h.injA (fun _ _ h => h) hv hlv hlv' hn hn' hX hX'
+    obtain ⟨A', hA', hAA, hst, hd, hz⟩ := h.state.insertAll h.injA (fun _ _ h => h) hv hlv hlv' hn hn'
+      (fun X hX => hnl (hXf X hX).2.2) (fun X hX => hnr (hXf' X hX).2.2)
     refine ⟨
       A',
       B,
       C,
       _,
       _,
-      h.addEvent hA' hAA h.injC (fun _ _ h => h) (fun _ _ h => .inl h) hst
+      h.addEvent hA' hAA h.injC (fun _ _ h => h) (fun _ _ h => .inl h) hst hd
         (.invR hi (hv.imp fun _ _ h => h.mono hAA fun _ _ h _ _ => h))
         (.cons ?_ (forall₂_stack_mono h.stack hAA (fun _ _ h => h) (fun _ _ h _ _ => h)))
         hw hw'
@@ -297,9 +313,9 @@ theorem Sim.call {P : RProg} (hP : P.wf) (h : Sim xs A B C σ σ' sh sh' k k') {
     · rintro u _ ⟨rfl, hu⟩
       exact hz _ (renVar_zip hl hl' (fun X h => (hXf X h).1) (fun X h => (hXf' X h).1) hu)
     · rw [hz₁]
-      exact fun X hX => ⟨by rintro u v ⟨_, hu⟩ rfl; exact (hXf _ hX).1 hu, (hXf X hX).2⟩
+      exact fun X hX => ⟨by rintro u v ⟨_, hu⟩ rfl; exact (hXf _ hX).1 hu, (hXf X hX).2.1⟩
     · rw [hz₂]
-      exact fun X hX => ⟨by rintro u v ⟨rfl, hu⟩ rfl; exact (hXf' _ hX).1 hu, (hXf' X hX).2⟩
+      exact fun X hX => ⟨by rintro u v ⟨rfl, hu⟩ rfl; exact (hXf' _ hX).1 hu, (hXf' X hX).2.1⟩
 
 /-! ### All rules -/
 
@@ -381,6 +397,11 @@ theorem Similar.init {e : RExp} {σ : SymState} (hc : σ.isConcrete)
     injB := ⟨by rintro a b b' rfl rfl; rfl, by rintro a a' b rfl rfl; rfl⟩
     injC := ⟨fun _ _ _ h => h.elim, fun _ _ _ h => h.elim⟩
     same := fun x hx => ⟨rfl, hx⟩
+    vars := by
+      have : ∀ u ∈ σ.dom, SymTrace.containsVar (singleton σ) u := fun u hu =>
+        (SymTrace.containsVar_state [] σ u).mpr (.inr hu)
+      rintro u _ ⟨rfl, hu⟩
+      exact ⟨this u hu, this u hu⟩
     lastState := rfl
     lastState' := rfl
     state := ⟨?_, fun u hu => ⟨u, rfl, hu⟩, fun u hu => ⟨u, rfl, hu⟩⟩
@@ -397,7 +418,7 @@ theorem Similar.init {e : RExp} {σ : SymState} (hc : σ.isConcrete)
   }
   rintro u _ ⟨rfl, hu⟩
   obtain ⟨s, h⟩ := SymState.mem_dom.mp hu
-  refine ⟨s, s, h, h, ?_⟩
+  refine .inr ⟨s, s, h, h, ?_⟩
   cases s with
   | sym => trivial
   | val v =>

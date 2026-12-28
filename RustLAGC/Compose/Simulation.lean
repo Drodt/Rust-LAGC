@@ -144,15 +144,16 @@ theorem exists_renaming {A : LVar → LVar → Prop} {B : BId → BId → Prop} 
     fun x y h => h3 x (hL x y h) y h, h6⟩
 
 theorem StRel.eqModR {A : LVar → LVar → Prop} {B : BId → BId → Prop} (hA : Inj A)
-    (hB : Inj B) {xs : List LVar} (hx : ∀ x ∈ xs, A x x) {σ σ' : SymState}
+    (hB : Inj B) {xs : List LVar} (hx : ∀ x ∈ xs, A x x) {L₀ : List LVar}
+    (hL₀ : ∀ x y, A x y → x ∈ L₀) {σ σ' : SymState}
     (h : StRel A B σ σ')
     : σ.eqModR σ' xs := by
   obtain ⟨L, hL⟩ := σ.finite_bids
-  obtain ⟨r, hr, _, hv, hb⟩ := exists_renaming hA hB (L := σ.dom)
-    (fun _ _ h' => h.mem_left h') L (r₀ := .id) (by simp)
+  obtain ⟨r, hr, _, hv, hb⟩ := exists_renaming hA hB hL₀ L (r₀ := .id) (by simp)
   have key : ∀ u v, A u v → σ'.find? v = renameOptVal (σ.find? u) r := by
     intro u v huv
-    obtain ⟨s, s', h1, h2, h3⟩ := h.find u v huv
+    rcases h.find u v huv with ⟨h1, h2⟩ | ⟨s, s', h1, h2, h3⟩
+    · rw [h1, h2]; rfl
     rw [h1, h2]
     cases s <;> cases s' <;> simp only [SValRel] at h3
     · rfl
@@ -161,7 +162,7 @@ theorem StRel.eqModR {A : LVar → LVar → Prop} {B : BId → BId → Prop} (hA
   refine ⟨r, hr, fun x hxs => hv _ _ (hx x hxs), fun u hu => ?_, fun v hv' => ?_⟩
   · obtain ⟨v, huv⟩ := h.left u hu
     rw [hv u v huv, key u v huv]
-    refine ⟨h.mem_right huv, ?_⟩
+    refine ⟨(h.mem_iff huv).mp hu, ?_⟩
     rcases σ.find? u with _ | _ | w
     · rfl
     · rfl
@@ -169,7 +170,7 @@ theorem StRel.eqModR {A : LVar → LVar → Prop} {B : BId → BId → Prop} (hA
   · obtain ⟨u, huv⟩ := h.right v hv'
     have : r.varInv v = u := by rw [← hv u v huv]; exact hr.2.2.2.2.1 u
     rw [this]
-    exact ⟨h.mem_left huv, key u v huv⟩
+    exact ⟨(h.mem_iff huv).mpr hv', key u v huv⟩
 
 /-! ### Events and trace elements -/
 
@@ -265,7 +266,8 @@ inductive LastRel (A : LVar → LVar → Prop) (B : BId → BId → Prop) (C : C
 
 /--
   The configurations `sh, k` and `sh', k'` with the last states `σ` and `σ'` are equal up to names. `xs`
-  are the variables that have the same name on both sides.
+  are the variables that have the same name on both sides. `A` relates only variables that have been in
+  the traces, so a fresh variable is not related yet.
 -/
 structure Sim (xs : List LVar) (A : LVar → LVar → Prop) (B : BId → BId → Prop)
     (C : CId → CId → Prop) (σ σ' : SymState) (sh sh' : SymTrace) (k k' : List ContMarker)
@@ -274,6 +276,7 @@ structure Sim (xs : List LVar) (A : LVar → LVar → Prop) (B : BId → BId →
   injB : Inj B
   injC : Inj C
   same : ∀ x ∈ xs, A x x
+  vars : ∀ u v, A u v → sh.containsVar u ∧ sh'.containsVar v
   lastState : sh.last? = some σ
   lastState' : sh'.last? = some σ'
   state : StRel A B σ σ'
@@ -338,6 +341,7 @@ theorem Sim.symm (h : Sim xs A B C σ σ' sh sh' k k')
   injB := h.injB.flip
   injC := h.injC.flip
   same := h.same
+  vars u v huv := (h.vars v u huv).symm
   lastState := h.lastState'
   lastState' := h.lastState
   state := h.state.symm
@@ -390,14 +394,39 @@ theorem forall₂_stack_mono (h : List.Forall₂ (fun m m' => ERel A B C m.expr 
 /-- Both traces are extended by a state. -/
 theorem Sim.addState (h : Sim xs A B C σ σ' sh sh' k k') {m m' : List ContMarker}
     (hA : Inj A') (hAA : ∀ u v, A u v → A' u v) (hτ : StRel A' B τ τ')
+    (hd : ∀ u v, A' u v → A u v ∨ u ∈ τ.dom ∧ v ∈ τ'.dom)
     (hm : List.Forall₂ (fun m m' => ERel A' B C m.expr m'.expr) m m')
     (hw : _root_.wf (sh ++ [.state τ])) (hw' : _root_.wf (sh' ++ [.state τ']))
     : Sim xs A' B C τ τ' (sh ++ [.state τ]) (sh' ++ [.state τ']) m m' := by
   have he : ∀ (sh : SymTrace) (τ : SymState), SymTrace.events (sh ++ [.state τ]) = sh.events := by
     simp
   have hx : ∀ x ∈ xs, A' x x := fun x hx => hAA x x (h.same x hx)
-  refine ⟨hA, h.injB, h.injC, hx, by simp, by simp, hτ, hm, hw, hw', ?_, ?_, ?_, ?_, ?_⟩
-  · exact forall₂_append h.trace (.cons ⟨rfl, fun _ _ _ => hτ.eqModR hA h.injB hx⟩ .nil)
+  have hn : ∀ u v, A' u v → SymTrace.containsVar (sh ++ [.state τ]) u
+      ∧ SymTrace.containsVar (sh' ++ [.state τ']) v := by
+    intro u v huv
+    rw [SymTrace.containsVar_state, SymTrace.containsVar_state]
+    exact (hd u v huv).elim (fun h1 => (h.vars u v h1).imp .inl .inl) (.imp .inr .inr)
+  obtain ⟨L, hL⟩ := SymTrace.containsVar_finite (sh ++ [.state τ])
+  refine ⟨
+    hA,
+    h.injB,
+    h.injC,
+    hx,
+    hn,
+    by simp,
+    by simp,
+    hτ,
+    hm,
+    hw,
+    hw',
+    ?_,
+    ?_,
+    ?_,
+    ?_,
+    ?_
+  ⟩
+  · exact forall₂_append h.trace (.cons ⟨rfl, fun _ _ _ =>
+      hτ.eqModR hA h.injB hx fun u v huv => hL u (hn u v huv).1⟩ .nil)
   · rw [he]; exact h.ids
   · rw [he]; exact h.ids'
   · rw [he, he]; exact h.lastEv.mono hAA
@@ -410,7 +439,8 @@ theorem Sim.addEvent (h : Sim xs A B C σ σ' sh sh' k k') {m m' : List ContMark
     (hids
       : ∀ i j,
           C' i j → C i j ∨ (∃ f vs, ev = .invEv f i vs) ∧ ∃ f vs, ev' = .invEv f j vs)
-    (hτ : StRel A' B τ τ') (hev : EvRel A' B C' ev ev')
+    (hτ : StRel A' B τ τ')
+    (hd : ∀ u v, A' u v → A u v ∨ u ∈ τ.dom ∧ v ∈ τ'.dom) (hev : EvRel A' B C' ev ev')
     (hm : List.Forall₂ (fun m m' => ERel A' B C' m.expr m'.expr) m m')
     (hw : _root_.wf (sh.base ++ [.event σ ev τ]))
     (hw' : _root_.wf (sh'.base ++ [.event σ' ev' τ']))
@@ -421,10 +451,18 @@ theorem Sim.addEvent (h : Sim xs A B C σ σ' sh sh' k k') {m m' : List ContMark
     intro sh σ ev τ
     rw [← SymTrace.events_base sh]; simp
   have hx : ∀ x ∈ xs, A' x x := fun x hx => hAA x x (h.same x hx)
-  refine ⟨hA, h.injB, hC, hx, by simp, by simp, hτ, hm, hw, hw', ?_, ?_, ?_, ?_, ?_⟩
+  have hn : ∀ u v, A' u v → SymTrace.containsVar (sh.base ++ [.event σ ev τ]) u
+      ∧ SymTrace.containsVar (sh'.base ++ [.event σ' ev' τ']) v := by
+    intro u v huv
+    rw [SymTrace.containsVar_event h.lastState, SymTrace.containsVar_event h.lastState']
+    exact (hd u v huv).elim (fun h1 => (h.vars u v h1).imp .inl .inl) (.imp .inr .inr)
+  obtain ⟨L, hL⟩ := SymTrace.containsVar_finite (sh.base ++ [.event σ ev τ])
+  have hL : ∀ u v, A' u v → u ∈ L := fun u v huv => hL u (hn u v huv).1
+  refine ⟨hA, h.injB, hC, hx, hn, by simp, by simp, hτ, hm, hw, hw', ?_, ?_, ?_, ?_, ?_⟩
   · refine forall₂_append (h.base.imp fun _ _ h => h.mono hCC) (.cons ⟨rfl, fun r hr hr' => ?_⟩ .nil)
-    exact ⟨hev.eqModR hA h.injB hx (fun _ _ h' => hτ.mem_left h') hr hr',
-      h.state.eqModR h.injA h.injB h.same, hτ.eqModR hA h.injB hx⟩
+    exact ⟨hev.eqModR hA h.injB hx hL hr hr',
+      h.state.eqModR h.injA h.injB h.same fun u v huv => hL u v (hAA u v huv),
+      hτ.eqModR hA h.injB hx hL⟩
   · intro i j hij
     rw [he]
     rcases hids i j hij with h1 | ⟨⟨f, vs, rfl⟩, _⟩
@@ -497,7 +535,7 @@ theorem ConcrMap.empty_fill (hc : σ.isConcrete) : ConcrMap.empty.fill σ = σ :
   ConcrMap.fill_of_isConcrete _ _ hc
 
 /-- Every result of `eval` can be appended on the other side as well, if it uses a fresh `i₀`. -/
-theorem Sim.eval_exists (h : Sim xs A B C σ σ' sh sh' k k') {used used' : BId → Bool}
+theorem Sim.eval_exists (h : Sim xs A B C σ σ' sh sh' k k') {used used' : Used}
     {τ τ' : SymTrace} {m m' : ContMarker}
     (hr : ResRel A B C σ σ' used used' (τ, m) (τ', m')) {ρ : ConcrMap} (hρ : ρ.isForTr τ)
     {s : SymTrace} (hs : chop sh (ρ.fillTrace τ) = some s) (hw : _root_.wf s) {i₀ : CId}
@@ -523,7 +561,7 @@ theorem Sim.eval_exists (h : Sim xs A B C σ σ' sh sh' k k') {used used' : BId 
       · simp only [ConcrMap.fillTrace, List.map_cons, List.map_nil, ConcrMap.fillElem,
           hf']
         exact (chop_singleton_iff h.lastState').mpr rfl
-  | @update _ τ₁ τ₁' _ _ _ _ _ h1 h2 _ =>
+  | @update _ τ₁ τ₁' _ _ _ _ _ _ h1 h2 _ =>
       refine ⟨sh' ++ [.state τ₁'], .empty, ?_, ?_, ?_⟩
       · simpa [-ConcrMap.isFor]
           using And.intro (ConcrMap.empty_isFor hc') (ConcrMap.empty_isFor (h2 hc'))
@@ -566,18 +604,16 @@ theorem Sim.eval_exists (h : Sim xs A B C σ σ' sh sh' k k') {used used' : BId 
       · refine wf_event_iff.mpr ⟨wf_base h.wf', ho, ?_, np hs⟩
         rw [wfEv_inv_iff, SymTrace.events_base]; exact hi₀
   | @comp i i' X X' _ _ hC hX hX' _ =>
-      obtain ⟨v, hv, rfl⟩ := compR_elim h.lastState hc hX hρ hs hw
+      obtain ⟨v, hv, rfl⟩ := compR_elim h.lastState hc hX.1 hρ hs hw
       obtain ⟨v', hv', _⟩ := h.returned hv
       have := (wf_event_iff.mp hw).2.2.2
       rw [SymTrace.events_base, h.panic] at this
-      exact compR_intro i' h.lastState' hX' h.wf' hv' this
+      exact compR_intro i' h.lastState' hX'.1 h.wf' hv' this
 
 /-- Related results of `eval` lead to similar configurations. -/
 theorem Sim.eval_step (h : Sim xs A B C σ σ' sh sh' k k') (hmode : EvalMode sh)
     {τ τ' : SymTrace} {m m' : ContMarker}
-    (hr
-      : ResRel A B C σ σ' (Config.containsBId ⟨sh, k⟩) (Config.containsBId ⟨sh', k'⟩)
-          (τ, m) (τ', m'))
+    (hr : ResRel A B C σ σ' (Config.used ⟨sh, k⟩) (Config.used ⟨sh', k'⟩) (τ, m) (τ', m'))
     {ρ ρ' : ConcrMap} (hρ : ρ.isForTr τ) (hρ' : ρ'.isForTr τ') {s s' : SymTrace}
     (hs : chop sh (ρ.fillTrace τ) = some s) (hs' : chop sh' (ρ'.fillTrace τ') = some s')
     (hw : _root_.wf s) (hw' : _root_.wf s')
@@ -598,6 +634,8 @@ theorem Sim.eval_step (h : Sim xs A B C σ σ' sh sh' k k') (hmode : EvalMode sh
       subst hs hs'
       exact ⟨A, B, C, σ, σ', { h with stack := .cons hm hl }⟩
   | @borrow b b' _ _ hb hb' hm =>
+      have hb₂ : Config.containsBId ⟨sh, k⟩ b = false := hb.2
+      have hb₂' : Config.containsBId ⟨sh', k'⟩ b' = false := hb'.2
       simp only [ConcrMap.fillTrace, List.map_cons, List.map_nil, ConcrMap.fillElem, hf,
         hf', chop_singleton_iff h.lastState, chop_singleton_iff h.lastState']
         at hs hs'
@@ -636,17 +674,17 @@ theorem Sim.eval_step (h : Sim xs A B C σ σ' sh sh' k k') (hmode : EvalMode sh
             lastEv :=
               h.lastEv_mono hmode
                 (hB (Config.containsBId ⟨_, k⟩ · = true)
-                  (Config.containsBId ⟨_, k'⟩ · = true) (by simp [hb.2])
-                  (by simp [hb'.2]))
+                  (Config.containsBId ⟨_, k'⟩ · = true) (by simp [hb₂])
+                  (by simp [hb₂']))
         }
       ⟩
-  | @update A' τ₁ τ₁' _ _ hA hAA hτ h1 h2 hm =>
+  | @update A' τ₁ τ₁' _ _ hA hAA hτ hd h1 h2 hm =>
       simp only [ConcrMap.fillTrace, List.map_cons, List.map_nil, ConcrMap.fillElem, hf,
         hf', ρ.fill_of_isConcrete _ (h1 hc), ρ'.fill_of_isConcrete _ (h2 hc'),
         chop_states_iff h.lastState, chop_states_iff h.lastState']
         at hs hs'
       subst hs hs'
-      exact ⟨A', B, C, τ₁, τ₁', h.addState hA hAA hτ
+      exact ⟨A', B, C, τ₁, τ₁', h.addState hA hAA hτ hd
         (.cons hm (forall₂_stack_mono hl hAA (fun _ _ h => h) (rfl' _ _))) hw hw'⟩
   | panic hm =>
       simp only [ConcrMap.fillTrace, List.map_cons, List.map_nil, ConcrMap.fillElem, hf,
@@ -655,7 +693,7 @@ theorem Sim.eval_step (h : Sim xs A B C σ σ' sh sh' k k') (hmode : EvalMode sh
         at hs hs'
       subst hs hs'
       exact ⟨A, B, C, σ, σ', h.addEvent h.injA (fun _ _ h => h) h.injC (fun _ _ h => h)
-        (fun _ _ h => .inl h) h.state .panic (.cons hm hl) hw hw'⟩
+        (fun _ _ h => .inl h) h.state (fun _ _ h => .inl h) .panic (.cons hm hl) hw hw'⟩
   | ret hv hm =>
       simp only [ConcrMap.fillTrace, List.map_cons, List.map_nil, ConcrMap.fillElem, hf,
         hf', ConcrMap.applyOnEvent, chop_event_iff h.lastState,
@@ -663,7 +701,7 @@ theorem Sim.eval_step (h : Sim xs A B C σ σ' sh sh' k k') (hmode : EvalMode sh
         at hs hs'
       subst hs hs'
       exact ⟨A, B, C, σ, σ', h.addEvent h.injA (fun _ _ h => h) h.injC (fun _ _ h => h)
-        (fun _ _ h => .inl h) h.state (.ret hv) (.cons hm hl) hw hw'⟩
+        (fun _ _ h => .inl h) h.state (fun _ _ h => .inl h) (.ret hv) (.cons hm hl) hw hw'⟩
   | @inv vs vs' i i' _ _ foo hv hm =>
       simp only [ConcrMap.fillTrace, List.map_cons, List.map_nil, ConcrMap.fillElem, hf,
         hf', ConcrMap.applyOnEvent, chop_event_iff h.lastState,
@@ -682,7 +720,7 @@ theorem Sim.eval_step (h : Sim xs A B C σ σ' sh sh' k k') (hmode : EvalMode sh
         σ,
         σ',
         h.addEvent h.injA (fun _ _ h => h) (h.injC.upd i i') hCC
-          ?_ h.state (.inv (.inl ⟨rfl, rfl⟩) hv)
+          ?_ h.state (fun _ _ h => .inl h) (.inv (.inl ⟨rfl, rfl⟩) hv)
           (.cons (hm _ hCC (.inl ⟨rfl, rfl⟩))
             (forall₂_stack_mono hl (fun _ _ h => h) hCC (rfl' _ _))) hw hw'
       ⟩
@@ -690,14 +728,17 @@ theorem Sim.eval_step (h : Sim xs A B C σ σ' sh sh' k k') (hmode : EvalMode sh
       · exact .inr ⟨⟨foo, vs, rfl⟩, ⟨foo, vs', rfl⟩⟩
       · exact .inl h
   | @comp i i' X X' _ _ hC hX hX' hm =>
-      obtain ⟨v, hv, rfl⟩ := compR_elim h.lastState hc hX hρ hs hw
-      obtain ⟨w, hw₀, rfl⟩ := compR_elim h.lastState' hc' hX' hρ' hs' hw'
+      obtain ⟨v, hv, rfl⟩ := compR_elim h.lastState hc hX.1 hρ hs hw
+      obtain ⟨w, hw₀, rfl⟩ := compR_elim h.lastState' hc' hX'.1 hρ' hs' hw'
       obtain ⟨v', hv', hvv⟩ := h.returned hv
       obtain rfl : v' = w := Option.some.inj (hv'.symm.trans hw₀)
-      have hAA := upd_of_fresh (R := A) (fun v hv => hX (h.state.mem_left hv))
-        (fun u hu => hX' (h.state.mem_right hu))
+      have hXl : ∀ v, ¬ A X v := fun v hv => by
+        have := (h.vars _ _ hv).1; simp [show sh.containsVar X = false from hX.2] at this
+      have hXr : ∀ u, ¬ A u X' := fun u hu => by
+        have := (h.vars _ _ hu).2; simp [show sh'.containsVar X' = false from hX'.2] at this
+      have hAA := upd_of_fresh (R := A) hXl hXr
       exact ⟨upd A X X', B, C, _, _, h.addEvent (h.injA.upd X X') hAA h.injC (fun _ _ h => h)
-        (fun _ _ h => .inl h) (h.state.insert_fresh hX hX' hvv)
+        (fun _ _ h => .inl h) (h.state.insert_fresh hXl hXr hvv) upd_dom
         (.compR hC (hvv.mono hAA fun _ _ h _ _ => h))
         (.cons hm (forall₂_stack_mono hl hAA (fun _ _ h => h) (rfl' _ _))) hw hw'⟩
 

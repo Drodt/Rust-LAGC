@@ -28,6 +28,10 @@ open SymTrace
 
   Rules (14) and (15) must not pick a borrow identifier that occurs in the expression or on the call
   stack. Otherwise, the two references in `f(&x, &x)` could get the same identifier or different ones.
+
+  Rules (31), (34), (36) and (38) must not pick the name of a variable that rule (40) has dropped.
+  Otherwise, a dangling reference could refer to the new variable. Rust does not allow this, but
+  `P.wf` does not exclude dangling references; see `Used`.
 -/
 theorem Tr_unique (P : RProg) (e : RExp) (σ : SymState) (hP : P.wf)
     (he : e.varsBound σ.dom) (hs : e.isSource) (hσ : σ.refsBound)
@@ -97,7 +101,7 @@ theorem Tr_finite_or_infinite {P : RProg} {e : RExp} {σ : SymState} (h : TrUniq
 /--
   Lemma 3.23, (55).
 
-  Not provable yet: rule (40) must drop the variables of a block. That is not enough for calls and
+  Not provable as stated: rule (40) drops the variables of a block, but that is not enough for calls and
   panics, see `not_Tr_dom_eq_call` and `not_Tr_dom_eq_panic`.
 -/
 theorem Tr_dom_eq (P : RProg) (e : RExp) (σ : SymState) (sh : SymTrace)
@@ -117,7 +121,7 @@ section Counterexamples
 private abbrev σ0 := SymState.empty
 private abbrev tt : SVal := .val (.b true)
 
-private theorem mem_eval_self {σ : SymState} {e : RExp} {used : BId → Bool} {c : ContTr}
+private theorem mem_eval_self {σ : SymState} {e : RExp} {used : Used} {c : ContTr}
     (hn : nextExp e RExp.isValue = (e, id)) (h : c ∈ evalBase σ e used)
     : c ∈ eval σ e used := by
   rwa [eval_of_nextExp_self σ e id hn]
@@ -142,7 +146,7 @@ private theorem free_mem (X : LVar) (b : Bool)
         ⟨[.event (σ0.insert X tt) (.retEv (.b b)) (σ0.insert X tt)], .empty, ?_, ?_, ?_, ?_⟩, rfl⟩
     · refine mem_eval_self (by simp [nextExp]) ?_
       simp only [evalBase]
-      exact ⟨X, ⟨by simp, by simp [RExp.declVars]⟩, by simp [RExp.rename]⟩
+      exact ⟨X, ⟨by simp, by simp [RExp.declVars], rfl⟩, by simp [RExp.rename]⟩
     all_goals rcases h with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
     all_goals first
       | decide
@@ -176,25 +180,34 @@ theorem not_Tr_unique_free
 private abbrev d0 := σ0.insert "r" (.val (.refS (.pV "a") ⟨"0"⟩))
 
 private theorem dang_mem (X : LVar) (hX : X = "a" ∨ X = "c")
-    : .ofList [.state d0, .state (d0.insert X tt)]
+    : .ofList [.state d0, .state (d0.insert X tt), .state d0]
       ∈ TrLim P0 (.block [.decl "x" (.v (.b true))] .unit) d0 := by
   have hw : wf [.state d0, .state (d0.insert X tt)] := by rcases hX with rfl | rfl <;> decide
+  have hw' : wf [.state d0, .state (d0.insert X tt), .state d0] := by
+    rcases hX with rfl | rfl <;> decide
   refine .inl ⟨_, ⟨[⟨.unit⟩], stepN_steps (n := 2) ?_, final_value ?_⟩, rfl⟩
   · refine ⟨⟨_, [⟨.block [] .unit [X]⟩]⟩, .update (σ := d0) (by decide) rfl rfl ?_ hw,
-      _, .silent (σ := d0.insert X tt) hw rfl rfl ?_, rfl⟩
+      _, .update (σ := d0.insert X tt) hw rfl rfl ?_ hw', rfl⟩
     · refine mem_eval_self (by simp [nextExp]) ?_
       simp only [evalBase]
-      exact ⟨X, ⟨by rcases hX with rfl | rfl <;> decide, by simp [RExp.declVars, RExp.unit]⟩,
-        by simp [RExp.rename, RExp.unit]⟩
-    · rw [eval_eq_nextExp _ _ (by simp [RExp.unit])]; simp [nextExp, evalBase, RExp.unit]
+      exact ⟨X, ⟨by rcases hX with rfl | rfl <;> decide, by simp [RExp.declVars, RExp.unit],
+          by rcases hX with rfl | rfl <;> decide⟩, by simp [RExp.rename, RExp.unit]⟩
+    · rw [eval_eq_nextExp _ _ (by simp [RExp.unit])]
+      rcases hX with rfl | rfl <;> simp [nextExp, evalBase, RExp.unit]
   · intro _ _ _ h; cases h
 
 /-- In the first state, the reference in `r` refers to the new variable, in the second one it does not. -/
-private theorem dang_ne : ¬ (d0.insert "a" tt).eqModR (d0.insert "c" tt) ["r"] := by
+private theorem dang_ne (xs : List LVar)
+    : ¬ (d0.insert "a" tt).eqModR (d0.insert "c" tt) xs := by
   intro h
-  obtain ⟨r, hr, hx, h, _⟩ := h
-  have hrr : r.var "r" = "r" := hx "r" (by simp)
+  obtain ⟨r, hr, _, h, _⟩ := h
   have h1 := (h "r" (by decide)).2
+  have hrr : r.var "r" = "r" := by
+    have hm := (h "r" (by decide)).1
+    have hm : r.var "r" = "c" ∨ r.var "r" = "r" := by simpa using hm
+    refine hm.resolve_left fun hc => ?_
+    rw [hc] at h1
+    simp at h1
   rw [hrr] at h1
   simp at h1
   have h1 : r.varInv "a" = "a" := h1.1.symm
@@ -222,19 +235,21 @@ theorem not_Tr_unique_dangling
   have h : Option.Rel _ (some _) (some _) := h 1 (by omega)
   cases h with
   | some h =>
-      exact dang_ne h
+      exact dang_ne _ h
 
 /-! #### (53) without `e.isSource` -/
 
 private abbrev s0 := σ0.insert "r" (.val (.tuple []))
 
 private theorem lit_mem (X : LVar) (hX : X = "a" ∨ X = "c")
-    : .ofList [.state s0, .state (s0.insert X tt), .state (d0.insert X tt)]
+    : .ofList [.state s0, .state (s0.insert X tt), .state (d0.insert X tt), .state d0]
       ∈ TrLim P0
           (.block [.decl "x" (.v (.b true))]
             (.assign (.x "r") (.v (.refS (.pV "a") ⟨"0"⟩))))
           s0 := by
   have hw : wf [.state s0, .state (s0.insert X tt), .state (d0.insert X tt)] := by
+    rcases hX with rfl | rfl <;> decide
+  have hw' : wf [.state s0, .state (s0.insert X tt), .state (d0.insert X tt), .state d0] := by
     rcases hX with rfl | rfl <;> decide
   have hi : (s0.insert X tt).insert "r" (.val (.refS (.pV "a") ⟨"0"⟩)) = d0.insert X tt := by
     rcases hX with rfl | rfl <;> rfl
@@ -246,19 +261,20 @@ private theorem lit_mem (X : LVar) (hX : X = "a" ∨ X = "c")
       ⟨[.state s0, .state (s0.insert X tt), .state (d0.insert X tt)], [⟨.block [] .unit [X]⟩]⟩,
       .update (σ := s0.insert X tt) ?_ rfl rfl ?_ hw,
       _,
-      .silent (σ := d0.insert X tt) hw rfl rfl ?_,
+      .update (σ := d0.insert X tt) hw rfl rfl ?_ hw',
       rfl
     ⟩
     · refine mem_eval_self (by simp [nextExp]) ?_
       simp only [evalBase]
-      exact ⟨X, ⟨by rcases hX with rfl | rfl <;> decide, by simp [RExp.declVars]⟩,
-        by simp [RExp.rename]⟩
+      exact ⟨X, ⟨by rcases hX with rfl | rfl <;> decide, by simp [RExp.declVars],
+          by rcases hX with rfl | rfl <;> decide⟩, by simp [RExp.rename]⟩
     · rcases hX with rfl | rfl <;> decide
     · rcases hX with rfl | rfl <;> decide
     · rw [eval_eq_nextExp _ _ (by simp)]
       simp only [nextExp]
       rw [← hi]; simp [evalBase]
-    · rw [eval_eq_nextExp _ _ (by simp [RExp.unit])]; simp [nextExp, evalBase, RExp.unit]
+    · rw [eval_eq_nextExp _ _ (by simp [RExp.unit])]
+      rcases hX with rfl | rfl <;> simp [nextExp, evalBase, RExp.unit]
   · intro _ _ _ h; cases h
 
 /--
@@ -274,7 +290,7 @@ theorem not_Tr_unique_ref
     _ (lit_mem "a" (.inl rfl)) _ (lit_mem "c" (.inr rfl)) 3
   have h : Option.Rel _ (some _) (some _) := h 2 (by omega)
   cases h with
-  | some h => exact dang_ne h
+  | some h => exact dang_ne _ h
 
 /-! #### (55): variables that no block drops -/
 
@@ -301,7 +317,7 @@ private theorem call_mem : .ofList callTr ∈ TrLim P1 (.call "id" [.v (.z 3)]) 
       ⟨callTr.take 2, [⟨.ret (.x "X")⟩, ⟨.get i0⟩]⟩,
         .call (foo := fnId) rfl (by simp) ⟨invREvX σ0 "id" i0 ["X"],
           ⟨[("X", .z 3)].toAssocList, by decide⟩,
-          ⟨i0, ["X"], by decide, by decide, by decide, by simp [RExp.declVars], by simp [RExp.rename]⟩, rfl, rfl,
+          ⟨i0, ["X"], by decide, by decide, by decide, by simp [RExp.declVars]; decide, by simp [RExp.rename]⟩, rfl, rfl,
           hw 2 (by omega)⟩,
       ⟨callTr.take 2, [⟨.ret (.v (.z 3))⟩, ⟨.get i0⟩]⟩,
         .silent (hw 2 (by omega)) rfl rfl ?_,
@@ -314,7 +330,7 @@ private theorem call_mem : .ofList callTr ∈ TrLim P1 (.call "id" [.v (.z 3)]) 
     · rw [eval_eq_nextExp _ _ (by simp)]; simp [nextExp, evalBase]
     · rw [eval_eq_nextExp _ _ (by simp)]; simp [nextExp, evalBase]
     · rw [eval_eq_nextExp _ _ (by simp)]; simp [nextExp, evalBase]
-    · rw [eval_eq_nextExp _ _ (by simp)]; simp [nextExp, evalBase]
+    · rw [eval_eq_nextExp _ _ (by simp)]; simp [nextExp, evalBase]; decide
     · rw [eval_eq_nextExp _ _ (by simp)]; simp [nextExp, evalBase]
   · intro _ _ _ h; cases h
 
@@ -348,7 +364,7 @@ theorem not_Tr_dom_eq_panic
         ⟨[.event u1 .panicEv u1], .empty, ?_, by decide, rfl, by decide⟩, rfl⟩
     · refine mem_eval_self (by simp [nextExp]) ?_
       simp only [evalBase]
-      exact ⟨"a", ⟨by simp, by simp [RExp.declVars]⟩, by simp [RExp.rename]⟩
+      exact ⟨"a", ⟨by simp, by simp [RExp.declVars], by decide⟩, by simp [RExp.rename]⟩
     · rw [eval_eq_nextExp _ _ (by simp)]; simp [nextExp, evalBase]
   have hf
       : Final P0

@@ -84,18 +84,24 @@ def Extend (sh : SymTrace) (T : Set ContTr) (sh' : SymTrace) (m : ContMarker) : 
 def Config.containsBId (c : Config) (b : BId) : Bool :=
   c.k.any (·.expr.containsBId b) || c.sh.returned?.any (·.containsBId b)
 
+/-- The variable `x` is in some state of the trace, possibly dropped later on. -/
+def SymTrace.containsVar (sh : SymTrace) (x : LVar) : Bool := sh.states.any (x ∈ ·.dom)
+
+/-- The names that are not fresh in the configuration; `Used` explains why. -/
+def Config.used (c : Config) : Used := ⟨c.containsBId, c.sh.containsVar⟩
+
 inductive Step (P : RProg) : Config → Config → Prop where
   /-- (50): evaluate the top of the stack. -/
   | eval (hl : sh.last? = some σ) (hr : sh.running)
-    (h : Extend sh (eval σ e (Config.containsBId ⟨sh, ⟨e⟩ :: k⟩)) sh' m)
+    (h : Extend sh (eval σ e (Config.used ⟨sh, ⟨e⟩ :: k⟩)) sh' m)
     : Step P ⟨sh, ⟨e⟩ :: k⟩ ⟨sh', m :: k⟩
   /-- (51): start a function. `wf` makes sure that it has just been invoked. -/
   | call (hl : sh.last? = some σ) (hf : foo ∈ P.main :: P.foo)
-    (h : Extend sh (evalFn σ foo) sh' m)
+    (h : Extend sh (evalFn σ foo (Config.used ⟨sh, k⟩)) sh' m)
     : Step P ⟨sh, k⟩ ⟨sh', m :: k⟩
   /-- (52): the top has returned; drop it and let its caller read the value. -/
   | ret (hl : sh.last? = some σ) (hr : sh.returned? = some v)
-    (h : Extend sh (eval σ e (Config.containsBId ⟨sh, ⟨e⟩ :: k⟩)) sh' m)
+    (h : Extend sh (eval σ e (Config.used ⟨sh, ⟨e⟩ :: k⟩)) sh' m)
     : Step P ⟨sh, top :: ⟨e⟩ :: k⟩ ⟨sh', m :: k⟩
 
 /-! ### Global semantics -/
