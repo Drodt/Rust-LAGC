@@ -15,6 +15,7 @@ import RustLAGC.Eval.Lemmas
 import RustLAGC.Wf.Basic
 import RustLAGC.Compose.Basic
 import RustLAGC.Compose.Lemmas
+import RustLAGC.Compose.Determinism
 
 open SVal
 open SymState

@@ -83,6 +83,28 @@ instance : Repr EventMarker where
 
 deriving instance BEq for EventMarker
 
+@[simp]
+def EvPar.rename : EvPar → Renaming → EvPar
+  | .var x, r => .var (r.var x)
+  | .val v, r => .val (v.rename r)
+
+@[simp]
+def EventMarker.rename : EventMarker → Renaming → EventMarker
+  | .panicEv, _ => .panicEv
+  | .invEv foo i vs, r => .invEv foo (r.call i) (vs.map (·.rename r))
+  | .invREv foo i eps, r => .invREv foo (r.call i) (eps.map (·.rename r))
+  | .retEv v, r => .retEv (v.rename r)
+  | .compREv i ep, r => .compREv (r.call i) (ep.rename r)
+
+/--
+  Equality of events modulo a renaming that keeps the variables `xs`. The renaming `κ` of the call
+  identifiers is given, because it must be the same for all events of a trace: `invEv(foo, i, v)` and
+  its reaction have to stay related. Variables and borrow identifiers can be reused later in a trace,
+  so their renaming is chosen for each event.
+-/
+def EventMarker.eqModR (ev1 ev2 : EventMarker) (xs : List LVar) (κ : CId → CId) : Prop :=
+  ∃ r : Renaming, r.bijective ∧ r.call = κ ∧ (∀ x ∈ xs, r.var x = x) ∧ ev2 = ev1.rename r
+
 -- Def. 2.4.
 inductive TraceElem where
   | state : SymState → TraceElem
@@ -368,22 +390,31 @@ theorem isConcrete_cons (te : _root_.TraceElem) (τ : SymTrace) (h : isConcrete 
         simp only [eventsSurroundedByFittingStates, decide_eq_true_eq] at hsur
         exact hsur.2
 
--- Def 3.22
+/--
+  Equality of two traces modulo renaming, for a fixed renaming `κ` of the call identifiers. The other
+  names may be renamed differently in every state and event, as in Def. 3.20.
+-/
 @[simp]
-def eqModR (τ1 τ2 : SymTrace) (concr1 : τ1.isConcrete) (concr2 : τ2.isConcrete)
-    (xs : List LVar)
+def eqModRWith (κ : CId → CId) (τ1 τ2 : SymTrace) (concr1 : τ1.isConcrete)
+    (concr2 : τ2.isConcrete) (xs : List LVar)
     : Prop :=
   match τ1, τ2, concr1, concr2 with
   | [], [], _, _ => True
   | TraceElem.state σ1 :: τ1', TraceElem.state σ2 :: τ2', c1, c2 =>
       σ1.eqModR σ2 xs
-      ∧ eqModR τ1' τ2' (isConcrete_cons _ _ c1) (isConcrete_cons _ _ c2) xs
+      ∧ eqModRWith κ τ1' τ2' (isConcrete_cons _ _ c1) (isConcrete_cons _ _ c2) xs
   | TraceElem.event σ11 ev1 σ12 :: τ1', TraceElem.event σ21 ev2 σ22 :: τ2', c1, c2 =>
-      ev1 == ev2
+      ev1.eqModR ev2 xs κ
       ∧ σ11.eqModR σ21 xs
       ∧ σ12.eqModR σ22 xs
-      ∧ eqModR τ1' τ2' (isConcrete_cons _ _ c1) (isConcrete_cons _ _ c2) xs
+      ∧ eqModRWith κ τ1' τ2' (isConcrete_cons _ _ c1) (isConcrete_cons _ _ c2) xs
   | _, _, _, _ => False
+
+-- Def 3.22, except that events are equal modulo renaming instead of equal
+def eqModR (τ1 τ2 : SymTrace) (concr1 : τ1.isConcrete) (concr2 : τ2.isConcrete)
+    (xs : List LVar)
+    : Prop :=
+  ∃ r : Renaming, r.bijective ∧ eqModRWith r.call τ1 τ2 concr1 concr2 xs
 
 end SymTrace
 

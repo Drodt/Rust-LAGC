@@ -49,7 +49,7 @@ theorem SymState.eqModR.refl (σ : SymState) (xs : List LVar) : σ.eqModR σ xs 
     fun _ hx _ => hx,
     fun _ hx _ => hx,
     fun _ _ _ => trivial,
-    ⟨fun y => y, fun y => y, fun y => y, fun y => y⟩,
+    .id,
     by simp,
     fun _ hx hxs => ⟨hx, hxs, (renameOptVal_id _).symm⟩,
     fun _ hx hxs => ⟨hx, hxs, (renameOptVal_id _).symm⟩

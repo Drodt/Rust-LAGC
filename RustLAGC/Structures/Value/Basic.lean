@@ -32,6 +32,16 @@ inductive BId where
   | mk : LVar → BId
 deriving instance BEq, DecidableEq, ReflBEq, LawfulBEq, Repr for BId
 
+/-- Type of call identifiers -/
+inductive CId where
+  | mk : Nat → CId
+deriving instance BEq, DecidableEq, ReflBEq, LawfulBEq for CId
+
+instance : Repr CId where
+  reprPrec i p :=
+    match i with
+    | ⟨n⟩ => reprPrec n p
+
 mutual
   /--
     Def. 2.1. Type of starred values
@@ -115,12 +125,14 @@ def SVal.asVal (sv : SVal) :=
 
 @[simp] def SVal.asVal! (sv : SVal) : Val := sv.asVal.get!
 
--- Def. 3.19
+-- Def. 3.19, extended by a renaming of call identifiers
 structure Renaming where
   var : LVar -> LVar
   varInv : LVar -> LVar
   borrow : BId -> BId
   borrowInv : BId → BId
+  call : CId → CId
+  callInv : CId → CId
 
 namespace Renaming
 
@@ -132,13 +144,22 @@ def bijective (r : Renaming) : Prop :=
   ∧ (∀ (y : BId), ∃ (x : BId), r.borrow x = y)
   ∧ (∀ (x : LVar), r.varInv (r.var x) = x)
   ∧ (∀ x : BId, r.borrowInv (r.borrow x) = x)
+  ∧ (∀ (x y : CId), r.call x = r.call y -> x = y)
+  ∧ (∀ (y : CId), ∃ (x : CId), r.call x = y)
+  ∧ (∀ x : CId, r.callInv (r.call x) = x)
 
-@[simp] def inv (r : Renaming) : Renaming := .mk r.varInv r.var r.borrowInv r.borrow
+@[simp] def inv (r : Renaming) : Renaming := 
+  .mk r.varInv r.var r.borrowInv r.borrow r.callInv r.call
 
 @[simp]
 def compose (r1 r2 : Renaming) : Renaming :=
   .mk (fun x => r2.var (r1.var x)) (fun x => r1.varInv (r2.varInv x))
     (fun x => r2.borrow (r1.borrow x)) (fun x => r1.borrowInv (r2.borrowInv x))
+    (fun x => r2.call (r1.call x)) (fun x => r1.callInv (r2.callInv x))
+
+/-- The renaming that changes nothing. -/
+abbrev id : Renaming :=
+  .mk (fun y => y) (fun y => y) (fun y => y) (fun y => y) (fun y => y) (fun y => y)
 
 end Renaming
 
