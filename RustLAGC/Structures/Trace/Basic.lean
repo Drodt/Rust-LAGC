@@ -5,7 +5,6 @@
 -/
 
 import Std
-
 import RustLAGC.Data.AssocList
 import RustLAGC.Structures.Value.Basic
 import RustLAGC.Structures.Value.Lemmas
@@ -27,75 +26,87 @@ inductive EvPar where
 deriving instance BEq for EvPar
 
 instance : Repr EvPar where
-  reprPrec p _ := match p with
-  | .var x => repr x
-  | .val v => repr v
+  reprPrec p _ :=
+    match p with
+    | .var x => repr x
+    | .val v => repr v
 
 /--
   Def. 2.4. Inductive type of event markers
 -/
 inductive EventMarker where
-| panicEv : EventMarker
-| invEv : String → CId → List Val → EventMarker
-| invREv : String → CId → List EvPar → EventMarker
-| retEv : Val → EventMarker
-| compREv : CId → EvPar → EventMarker
+  | panicEv : EventMarker
+  | invEv : String → CId → List Val → EventMarker
+  | invREv : String → CId → List EvPar → EventMarker
+  | retEv : Val → EventMarker
+  | compREv : CId → EvPar → EventMarker
 deriving Inhabited
 
-@[simp] def EventMarker.invREvC (foo : String) (i : CId) (args : List Val)
-  := EventMarker.invREv foo i (args.map .val)
+@[simp]
+def EventMarker.invREvC (foo : String) (i : CId) (args : List Val) :=
+  EventMarker.invREv foo i (args.map .val)
 
-@[simp] def EventMarker.invREvX (foo : String) (i : CId) (args : List LVar)
-  := EventMarker.invREv foo i (args.map .var)
+@[simp]
+def EventMarker.invREvX (foo : String) (i : CId) (args : List LVar) :=
+  EventMarker.invREv foo i (args.map .var)
 
-@[simp] def EventMarker.compREvC (i : CId) (v : Val)
-  := EventMarker.compREv i (.val v)
+@[simp] def EventMarker.compREvC (i : CId) (v : Val) := EventMarker.compREv i (.val v)
 
-@[simp] def EventMarker.compREvX (i : CId) (X : LVar)
-  := EventMarker.compREv i (.var X)
+@[simp] def EventMarker.compREvX (i : CId) (X : LVar) := EventMarker.compREv i (.var X)
 
-@[simp] def EventMarker.vars (ev : EventMarker) : List LVar := match ev with
-| .panicEv | .invEv _ _ _ | retEv _ => []
-| .invREv _ _ eps => eps.filterMap (fun ep => match ep with
-  | EvPar.var x => some x
-  | _ => none
-  )
-| .compREv _ ep => match ep with
-  | EvPar.var x => [x]
-  | _ => []
+@[simp]
+def EventMarker.vars (ev : EventMarker) : List LVar :=
+  match ev with
+  | .panicEv | .invEv _ _ _ | retEv _ => []
+  | .invREv _ _ eps =>
+      eps.filterMap
+        (fun ep =>
+          match ep with
+          | EvPar.var x => some x
+          | _ => none)
+  | .compREv _ ep =>
+      match ep with
+      | EvPar.var x => [x]
+      | _ => []
 
 instance : Repr EventMarker where
-  reprPrec ev _ := match ev with
-  | .panicEv => "panicEv()"
-  | .invEv foo i eps => "invEv" ++ Format.paren (Format.joinSep ([repr foo, repr i] ++ eps.map repr) ", ")
-  | .invREv foo i eps => "invREv" ++ Format.paren (Format.joinSep ([repr foo, repr i] ++ eps.map repr) ", ")
-  | .retEv v => "retEv" ++ Format.paren (repr v)
-  | .compREv i ep => "compREv" ++ Format.paren (Format.joinSep ([repr i, repr ep]) ", ")
-
+  reprPrec ev _ :=
+    match ev with
+    | .panicEv => "panicEv()"
+    | .invEv foo i eps =>
+        "invEv" ++ Format.paren (Format.joinSep ([repr foo, repr i] ++ eps.map repr) ", ")
+    | .invREv foo i eps =>
+        "invREv"
+        ++ Format.paren (Format.joinSep ([repr foo, repr i] ++ eps.map repr) ", ")
+    | .retEv v => "retEv" ++ Format.paren (repr v)
+    | .compREv i ep => "compREv" ++ Format.paren (Format.joinSep ([repr i, repr ep]) ", ")
 
 deriving instance BEq for EventMarker
 
 -- Def. 2.4.
 inductive TraceElem where
-| state : SymState → TraceElem
--- represent σ ↷ ev ↷ σ' (the second is σ')
-| event : SymState → EventMarker → SymState → TraceElem
+  | state : SymState → TraceElem
+  -- represent σ ↷ ev ↷ σ' (the second is σ')
+  | event : SymState → EventMarker → SymState → TraceElem
 
 deriving instance BEq for _root_.TraceElem
 deriving instance Inhabited for _root_.TraceElem
 
 instance : Repr _root_.TraceElem where
-  reprPrec te _ := match te with
-  | .state σ => repr σ
-  | .event σ1 ev σ2 => repr σ1 ++ " ↷ " ++ repr ev ++ " ↷ " ++ repr σ2
+  reprPrec te _ :=
+    match te with
+    | .state σ => repr σ
+    | .event σ1 ev σ2 => repr σ1 ++ " ↷ " ++ repr ev ++ " ↷ " ++ repr σ2
 
-@[simp] def TraceElem.isState : _root_.TraceElem -> Bool
-| TraceElem.state _ => true
-| _ => false
+@[simp]
+def TraceElem.isState : _root_.TraceElem -> Bool
+  | TraceElem.state _ => true
+  | _ => false
 
-@[simp] def TraceElem.isEvent : _root_.TraceElem -> Bool
-| TraceElem.event _ _ _=> true
-| _ => false
+@[simp]
+def TraceElem.isEvent : _root_.TraceElem -> Bool
+  | TraceElem.event _ _ _=> true
+  | _ => false
 
 /--
   Def. 2.4. Construction of symbolic traces
@@ -109,16 +120,24 @@ open EventMarker
 /--
   Singleton trace
 -/
-@[simp] def SymTrace.singleton (s : SymState) : SymTrace := [ TraceElem.state s ]
+@[simp]
+def SymTrace.singleton (s : SymState) : SymTrace := [TraceElem.state s]
 
-@[simp] def SymTrace.retEv (σ : SymState) (v : Val) : SymTrace := [.event σ (EventMarker.retEv v) σ]
+@[simp]
+def SymTrace.retEv (σ : SymState) (v : Val) : SymTrace :=
+  [.event σ (EventMarker.retEv v) σ]
 
-@[simp] def SymTrace.invREvX (σ : SymState) (foo : String) (i : CId) (args : List RVar) : SymTrace :=
+@[simp]
+def SymTrace.invREvX (σ : SymState) (foo : String) (i : CId) (args : List RVar)
+    : SymTrace :=
   [.event σ (EventMarker.invREvX foo i args) (σ.introSymVars args)]
 
-@[simp] def SymTrace.compREvX (σ : SymState) (i : CId) (X : LVar) : SymTrace := [.event σ (EventMarker.compREvX i X) (σ.updateVar X .sym)]
+@[simp]
+def SymTrace.compREvX (σ : SymState) (i : CId) (X : LVar) : SymTrace :=
+  [.event σ (EventMarker.compREvX i X) (σ.updateVar X .sym)]
 
-@[simp] def SymTrace.last? (τ : SymTrace) : Option SymState :=
+@[simp]
+def SymTrace.last? (τ : SymTrace) : Option SymState :=
   match τ.getLast? with
   | some (.state σ) => some σ
   | some (.event _ _ σ) => some σ
@@ -126,7 +145,8 @@ open EventMarker
 
 @[simp] def SymTrace.last! (τ : SymTrace) : SymState := τ.last?.get!
 
-@[simp] def SymTrace.lastEv? (τ : SymTrace) : Option EventMarker :=
+@[simp]
+def SymTrace.lastEv? (τ : SymTrace) : Option EventMarker :=
   match τ with
   | [] => none
   | [.event _ ev _] => some ev
@@ -137,12 +157,14 @@ open EventMarker
 /-
   Symbolic chop; stitching together two traces
 -/
-def chop (a b : SymTrace) : Option SymTrace := match a.getLast?, b with
-| some (.state σ), .state σ' :: τ2 => if σ == σ' then some (a ++ τ2) else none
-| some (.event _ _ σ), .state σ' :: τ2 => if σ == σ' then some (a ++ τ2) else none
-| some (.state σ), .event σ' _ _ :: _ => if σ == σ' then some (a.dropLast ++ b) else none
-| some (.event _ _ σ), .event σ' _ _ :: _ => if σ == σ' then some (a ++ b) else none
-| _, _ => none
+def chop (a b : SymTrace) : Option SymTrace :=
+  match a.getLast?, b with
+  | some (.state σ), .state σ' :: τ2 => if σ == σ' then some (a ++ τ2) else none
+  | some (.event _ _ σ), .state σ' :: τ2 => if σ == σ' then some (a ++ τ2) else none
+  | some (.state σ), .event σ' _ _ :: _ =>
+      if σ == σ' then some (a.dropLast ++ b) else none
+  | some (.event _ _ σ), .event σ' _ _ :: _ => if σ == σ' then some (a ++ b) else none
+  | _, _ => none
 
 /-
   Concretization Mapping
@@ -164,11 +186,13 @@ instance : Repr ContMarker where
 -- Well-Formed and Shining Trace - Definition 2.2
 inductive varSym : Prop
   | s
-inductive evSym  : Prop
-inductive exten  : Prop
+
+inductive evSym : Prop
+inductive exten : Prop
 
 -- Example 2.5 (We fix the kind of event markers above, so we use `compREv` for `ev_0` here)
-private def σ0: SymState := ⟨[("X", sym), ("y", val (Val.b false))].toAssocList, by decide⟩
+private def σ0: SymState :=
+  ⟨[("X", sym), ("y", val (Val.b false))].toAssocList, by decide⟩
 #eval [TraceElem.event σ0 (.compREv ⟨0⟩ (.var "X")) (σ0.updateVar "y" (val (Val.b true)))]
 
 -- Other examples
@@ -196,92 +220,118 @@ instance : Repr ConcrMap where
 @[simp] def dom (ρ : ConcrMap) : List LVar := ρ.toList.map fun x => x.fst
 
 -- Def. 2.6.
-@[simp] def isFor (ρ : ConcrMap) (σ : SymState) : Bool :=
+@[simp]
+def isFor (ρ : ConcrMap) (σ : SymState) : Bool :=
   σ.symb.all (fun X => ρ.contains X)
   /\ σ.dom.all (fun x => ρ.contains x == (σ.find? x == some SVal.sym))
 
-@[simp] def toState (ρ : ConcrMap) : SymState :=
+@[simp]
+def toState (ρ : ConcrMap) : SymState :=
   ⟨ρ.list.mapVal (fun _ v => (SVal.val v)), ρ.list.mapVal_preserves_noDups _ ρ.noDups⟩
 
-theorem applyOnState_noDups (ρ : ConcrMap) (σ : SymState) :
-    (ρ.toState.toList ++ (σ.toList.filter (fun (x, _) => ¬ρ.contains x))).toAssocList.noDups := by
+theorem applyOnState_noDups (ρ : ConcrMap) (σ : SymState)
+    : (ρ.toState.toList
+        ++ (σ.toList.filter (fun (x, _) => ¬ρ.contains x))).toAssocList.noDups := by
   have hρ := (AssocList.noDups_iff_nodup _).mp ρ.noDups
   have hσ := (AssocList.noDups_iff_nodup _).mp σ.noDups
-  rw [AssocList.noDups_iff_nodup, List.toList_toAssocList, List.map_append, List.nodup_append]
-  refine ⟨by simpa [List.map_map, Function.comp_def] using hρ,
-    (List.filter_sublist.map _).nodup hσ, ?_⟩
+  rw [AssocList.noDups_iff_nodup, List.toList_toAssocList, List.map_append,
+    List.nodup_append]
+  refine ⟨
+    by simpa [List.map_map, Function.comp_def] using hρ,
+    (List.filter_sublist.map _).nodup hσ,
+    ?_
+  ⟩
   simp [AssocList.contains_eq]
   rintro a v hv _ w hw hn rfl
   refine of_decide_eq_true hn ?_
   simpa [AssocList.contains_eq] using ⟨v, hv⟩
 
 -- Def. 2.6.
-@[simp] def applyOnState (ρ : ConcrMap) (σ : SymState) : SymState :=
-  ⟨(ρ.toState.toList ++ (σ.toList.filter (fun (x, _) => ¬ρ.contains x))).toAssocList,
-    applyOnState_noDups ρ σ⟩
+@[simp]
+def applyOnState (ρ : ConcrMap) (σ : SymState) : SymState :=
+  ⟨
+    (ρ.toState.toList ++ (σ.toList.filter (fun (x, _) => ¬ρ.contains x))).toAssocList,
+    applyOnState_noDups ρ σ
+  ⟩
 
 private def ρ0 : ConcrMap := ⟨[("X", Val.z 3)].toAssocList, by decide⟩
 #eval applyOnState ρ0 σ0
 
-@[simp] def applyOnEvPar (ρ : ConcrMap) (ep : EvPar) : EvPar := match ep with
-| .val v => .val v
-| .var x => match ρ.find? x with
-  | some v => .val v
-  | none => .var x
+@[simp]
+def applyOnEvPar (ρ : ConcrMap) (ep : EvPar) : EvPar :=
+  match ep with
+  | .val v => .val v
+  | .var x =>
+      match ρ.find? x with
+      | some v => .val v
+      | none => .var x
 
 -- Def. 2.8.
-@[simp] def applyOnEvent (ρ : ConcrMap) (ev : EventMarker) : EventMarker :=
-match ev with
-| .invREv foo i eps => .invREv foo i (eps.map ρ.applyOnEvPar)
-| .compREv i ep => .compREv i (ρ.applyOnEvPar ep)
-| ev => ev
+@[simp]
+def applyOnEvent (ρ : ConcrMap) (ev : EventMarker) : EventMarker :=
+  match ev with
+  | .invREv foo i eps => .invREv foo i (eps.map ρ.applyOnEvPar)
+  | .compREv i ep => .compREv i (ρ.applyOnEvPar ep)
+  | ev => ev
 
 -- Def. 2.8.
-@[simp] def applyOnTraceElem (ρ : ConcrMap) (te : _root_.TraceElem) : _root_.TraceElem := match te with
-| TraceElem.state σ => TraceElem.state (ConcrMap.applyOnState ρ σ)
-| TraceElem.event σ1 ev σ2 => TraceElem.event (ρ.applyOnState σ1) (ρ.applyOnEvent ev) (ρ.applyOnState σ2)
+@[simp]
+def applyOnTraceElem (ρ : ConcrMap) (te : _root_.TraceElem) : _root_.TraceElem :=
+  match te with
+  | TraceElem.state σ => TraceElem.state (ConcrMap.applyOnState ρ σ)
+  | TraceElem.event σ1 ev σ2 =>
+      TraceElem.event (ρ.applyOnState σ1) (ρ.applyOnEvent ev) (ρ.applyOnState σ2)
 
 -- Def. 2.8.
-@[simp] def applyOnTrace (ρ : ConcrMap) (τ : SymTrace) : SymTrace :=
+@[simp]
+def applyOnTrace (ρ : ConcrMap) (τ : SymTrace) : SymTrace :=
   τ.map (fun te => ρ.applyOnTraceElem te)
 
 end ConcrMap
 
 namespace SymTrace
 
-@[simp] def states (τ : SymTrace) : List SymState :=
+@[simp]
+def states (τ : SymTrace) : List SymState :=
   match τ with
   | [] => []
   | TraceElem.state σ :: τ' => σ :: (states τ')
   | TraceElem.event σ1 _ σ2 :: τ' => [σ1, σ2] ++ (states τ')
 
-@[simp] def events (τ : SymTrace) : List EventMarker :=
-  τ.filterMap (fun te => match te with
-  | TraceElem.event _ ev _ => some ev
-  | _ => none)
+@[simp]
+def events (τ : SymTrace) : List EventMarker :=
+  τ.filterMap
+    (fun te =>
+      match te with
+      | TraceElem.event _ ev _ => some ev
+      | _ => none)
 
 -- Def. 2.10 (S)
-@[simp] def symb (τ : SymTrace) : List LVar :=
+@[simp]
+def symb (τ : SymTrace) : List LVar :=
   τ.states.foldl (fun s σ => s ++ σ.symb) []
 
 -- Def. 2.10 (Eq. (3))
-@[simp] def eventsSurroundedByFittingStates (τ : SymTrace) : Bool := match τ with
-| TraceElem.state _ :: τ' => eventsSurroundedByFittingStates τ'
-| TraceElem.event σ1 _ σ2 :: τ' => σ2.extends σ1 ∧ eventsSurroundedByFittingStates τ'
-| [] => true
+@[simp]
+def eventsSurroundedByFittingStates (τ : SymTrace) : Bool :=
+  match τ with
+  | TraceElem.state _ :: τ' => eventsSurroundedByFittingStates τ'
+  | TraceElem.event σ1 _ σ2 :: τ' => σ2.extends σ1 ∧ eventsSurroundedByFittingStates τ'
+  | [] => true
 
 -- Def. 2.10.
-@[simp] def wellFormed (τ : SymTrace) : Bool :=
+@[simp]
+def wellFormed (τ : SymTrace) : Bool :=
   τ.states.all (fun σ => σ.dom.all (fun x => σ.symb.contains x || ¬τ.symb.contains x))
   ∧ τ.events.all (fun ev => ev.vars.all (fun x => τ.symb.contains x))
   ∧ τ.eventsSurroundedByFittingStates
 
 -- Def. 2.10.
-@[simp] def isConcrete (τ : SymTrace) : Bool :=
+@[simp]
+def isConcrete (τ : SymTrace) : Bool :=
   τ.wellFormed ∧ τ.symb.isEmpty
 
-theorem symb_eq_flatMap (τ : SymTrace) :
-    τ.symb = τ.states.flatMap SymState.symb := by
+theorem symb_eq_flatMap (τ : SymTrace) : τ.symb = τ.states.flatMap SymState.symb := by
   simp only [symb]
   generalize τ.states = l
   suffices ∀ init, l.foldl (fun s σ => s ++ σ.symb) init = init ++ l.flatMap SymState.symb by
@@ -291,8 +341,8 @@ theorem symb_eq_flatMap (τ : SymTrace) :
   | cons σ l ih => intro init; rw [List.foldl_cons, ih]; simp
 
 /-- The tail of a concrete trace is concrete. -/
-theorem isConcrete_cons (te : _root_.TraceElem) (τ : SymTrace)
-    (h : isConcrete (te :: τ)) : τ.isConcrete := by
+theorem isConcrete_cons (te : _root_.TraceElem) (τ : SymTrace) (h : isConcrete (te :: τ))
+    : τ.isConcrete := by
   have hs : ∀ τ : SymTrace, τ.symb = [] ↔ ∀ σ ∈ τ.states, σ.symb = [] := by
     intro τ; simp [symb_eq_flatMap, -symb, -states]
   simp only [isConcrete, wellFormed, Bool.decide_and, Bool.and_eq_true,
@@ -315,27 +365,35 @@ theorem isConcrete_cons (te : _root_.TraceElem) (τ : SymTrace)
   · cases te with
     | state σ => simpa only [eventsSurroundedByFittingStates] using hsur
     | event σ1 ev σ2 =>
-      simp only [eventsSurroundedByFittingStates, decide_eq_true_eq] at hsur
-      exact hsur.2
+        simp only [eventsSurroundedByFittingStates, decide_eq_true_eq] at hsur
+        exact hsur.2
 
 -- Def 3.22
-@[simp] def eqModR (τ1 τ2 : SymTrace) (concr1 : τ1.isConcrete) (concr2 : τ2.isConcrete) (xs : List LVar) : Prop :=
-match τ1, τ2, concr1, concr2 with
-| [], [], _, _ => True
-| TraceElem.state σ1 :: τ1', TraceElem.state σ2 :: τ2', c1, c2 =>
-  σ1.eqModR σ2 xs ∧ eqModR τ1' τ2' (isConcrete_cons _ _ c1) (isConcrete_cons _ _ c2) xs
-| TraceElem.event σ11 ev1 σ12 :: τ1', TraceElem.event σ21 ev2 σ22 :: τ2', c1, c2 =>
-  ev1 == ev2 ∧ σ11.eqModR σ21 xs ∧ σ12.eqModR σ22 xs ∧
-    eqModR τ1' τ2' (isConcrete_cons _ _ c1) (isConcrete_cons _ _ c2) xs
-| _, _, _, _ => False
+@[simp]
+def eqModR (τ1 τ2 : SymTrace) (concr1 : τ1.isConcrete) (concr2 : τ2.isConcrete)
+    (xs : List LVar)
+    : Prop :=
+  match τ1, τ2, concr1, concr2 with
+  | [], [], _, _ => True
+  | TraceElem.state σ1 :: τ1', TraceElem.state σ2 :: τ2', c1, c2 =>
+      σ1.eqModR σ2 xs
+      ∧ eqModR τ1' τ2' (isConcrete_cons _ _ c1) (isConcrete_cons _ _ c2) xs
+  | TraceElem.event σ11 ev1 σ12 :: τ1', TraceElem.event σ21 ev2 σ22 :: τ2', c1, c2 =>
+      ev1 == ev2
+      ∧ σ11.eqModR σ21 xs
+      ∧ σ12.eqModR σ22 xs
+      ∧ eqModR τ1' τ2' (isConcrete_cons _ _ c1) (isConcrete_cons _ _ c2) xs
+  | _, _, _, _ => False
 
 end SymTrace
 
-@[simp] def ConcrMap.isForTr (ρ : ConcrMap) (τ : SymTrace) : Bool :=
+@[simp]
+def ConcrMap.isForTr (ρ : ConcrMap) (τ : SymTrace) : Bool :=
   τ.states.all ρ.isFor
 
 -- Example 2.9 (same alteration as for example 2.8)
-private abbrev τ0 : SymTrace := [.event σ0 (.compREv ⟨0⟩ (.var "X")) (σ0.updateVar "y" (val (Val.b true)))]
+private abbrev τ0 : SymTrace :=
+  [.event σ0 (.compREv ⟨0⟩ (.var "X")) (σ0.updateVar "y" (val (Val.b true)))]
 #eval τ0
 example : ¬τ0.isConcrete := by decide
 private def ρ0 : ConcrMap := ⟨[("X", Val.z 3)].toAssocList, by decide⟩

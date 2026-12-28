@@ -20,8 +20,8 @@ abbrev LVar : Type := String
   Def. 2.1. Type of places
 -/
 inductive Place where
-  | pV : LVar  → Place          -- Var
-  | pN : Place → Nat   → Place          -- Arrays
+  | pV : LVar → Place          -- Var
+  | pN : Place → Nat → Place          -- Arrays
   | pI : Place → String → Place -- Structs
 deriving instance BEq, DecidableEq, Repr for Place
 
@@ -33,29 +33,31 @@ inductive BId where
 deriving instance BEq, DecidableEq, ReflBEq, LawfulBEq, Repr for BId
 
 mutual
-/--
-  Def. 2.1. Type of starred values
--/
-inductive Val where
-  | b      : Bool  → Val       -- Mapping Lean types directly to SVal
-  | z      : Int   → Val
-  | refS   : Place → BId → Val -- Shared reference
-  | refM   : Place → BId → Val -- Mutable reference
-  | tuple  : List Val → Val
-  | arr    : List Val → Val
- -- ignore struct, enum, fn right now
+  /--
+    Def. 2.1. Type of starred values
+  -/
+  inductive Val where
+    | b : Bool → Val       -- Mapping Lean types directly to SVal
+    | z : Int → Val
+    | refS : Place → BId → Val -- Shared reference
+    | refM : Place → BId → Val -- Mutable reference
+    | tuple : List Val → Val
+    | arr : List Val → Val
+-- ignore struct, enum, fn right now
 end
 
 derive_deceq Val
 
 deriving instance Inhabited for Val
 
-@[simp] def Val.containsBId (v : Val) (b : BId) : Bool := match v with
-| refS _ b' => b == b'
-| refM _ b' => b == b'
-| tuple vs => vs.attach.any fun ⟨v, _⟩ => v.containsBId b
-| arr vs => vs.attach.any fun ⟨v, _⟩ => v.containsBId b
-| _ => false
+@[simp]
+def Val.containsBId (v : Val) (b : BId) : Bool :=
+  match v with
+  | refS _ b' => b == b'
+  | refM _ b' => b == b'
+  | tuple vs => vs.attach.any fun ⟨v, _⟩ => v.containsBId b
+  | arr vs => vs.attach.any fun ⟨v, _⟩ => v.containsBId b
+  | _ => false
 
 /--
   Pretty-printer for values. Tuples are shown as `(v1, v2, v3)` and arrays as
@@ -68,9 +70,14 @@ def Val.reprPrec : Val → Nat → Format
   | .refS pl bid, _ => "RefS(" ++ repr pl ++ ", " ++ repr bid ++ ")"
   | .refM pl bid, _ => "RefM(" ++ repr pl ++ ", " ++ repr bid ++ ")"
   | .tuple vs, _ =>
-    Format.paren (Format.joinSep (vs.attach.map fun ⟨v, _⟩ => Val.reprPrec v 0) ("," ++ Format.line))
+      Format.paren
+        (Format.joinSep (vs.attach.map fun ⟨v, _⟩ => Val.reprPrec v 0)
+          ("," ++ Format.line))
   | .arr vs, _ =>
-    Format.bracket "[" (Format.joinSep (vs.attach.map fun ⟨v, _⟩ => Val.reprPrec v 0) ("," ++ Format.line)) "]"
+      Format.bracket "["
+        (Format.joinSep (vs.attach.map fun ⟨v, _⟩ => Val.reprPrec v 0)
+          ("," ++ Format.line))
+        "]"
 
 instance : Repr Val where
   reprPrec := Val.reprPrec
@@ -83,24 +90,28 @@ instance : Repr Val where
 
 -- Def. 2.1.
 inductive SVal where
-| sym :  SVal               -- Equivalent to *
-| val : Val -> SVal
+  | sym : SVal               -- Equivalent to *
+  | val : Val -> SVal
 
 deriving instance DecidableEq, Inhabited for SVal
 
-@[simp] def SVal.containsBId (sv : SVal) (b : BId) : Bool :=
+@[simp]
+def SVal.containsBId (sv : SVal) (b : BId) : Bool :=
   match sv with
   | .val v => v.containsBId b
   | _ => false
 
 instance : Repr SVal where
-  reprPrec sv _ := match sv with
-  | .sym => "*"
-  | .val v => repr v
+  reprPrec sv _ :=
+    match sv with
+    | .sym => "*"
+    | .val v => repr v
 
-@[simp] def SVal.asVal (sv : SVal) := match sv with
-| .sym => none
-| .val v => some v
+@[simp]
+def SVal.asVal (sv : SVal) :=
+  match sv with
+  | .sym => none
+  | .val v => some v
 
 @[simp] def SVal.asVal! (sv : SVal) : Val := sv.asVal.get!
 
@@ -113,7 +124,8 @@ structure Renaming where
 
 namespace Renaming
 
-@[simp] def bijective (r : Renaming) : Prop :=
+@[simp]
+def bijective (r : Renaming) : Prop :=
   (∀ (x y : LVar), r.var x = r.var y -> x = y)
   ∧ (∀ (y : LVar), ∃ (x : LVar), r.var x = y)
   ∧ (∀ (x y : BId), r.borrow x = r.borrow y -> x = y)
@@ -123,27 +135,35 @@ namespace Renaming
 
 @[simp] def inv (r : Renaming) : Renaming := .mk r.varInv r.var r.borrowInv r.borrow
 
-@[simp] def compose (r1 r2 : Renaming) : Renaming := .mk (fun x => r2.var (r1.var x)) (fun x => r1.varInv (r2.varInv x)) (fun x => r2.borrow (r1.borrow x)) (fun x => r1.borrowInv (r2.borrowInv x))
+@[simp]
+def compose (r1 r2 : Renaming) : Renaming :=
+  .mk (fun x => r2.var (r1.var x)) (fun x => r1.varInv (r2.varInv x))
+    (fun x => r2.borrow (r1.borrow x)) (fun x => r1.borrowInv (r2.borrowInv x))
 
 end Renaming
 
-@[simp] def Place.rename (p : Place) (κ : LVar -> LVar) : Place := match p with
-| .pV x => .pV (κ x)
-| .pN p' n => .pN (p'.rename κ) n
-| .pI p' f => .pI (p'.rename κ) f
+@[simp]
+def Place.rename (p : Place) (κ : LVar -> LVar) : Place :=
+  match p with
+  | .pV x => .pV (κ x)
+  | .pN p' n => .pN (p'.rename κ) n
+  | .pI p' f => .pI (p'.rename κ) f
 
-@[simp] def Val.rename : Val -> Renaming -> Val
-| .tuple vs, r => .tuple (vs.map (fun v' => v'.rename r))
-| .arr vs, r => .arr (vs.map (fun v' => v'.rename r))
--- | .struct s fs, r => .struct s (fs.map (fun f => ⟨ f.fst, f.snd.rename r ⟩))
-| .refS p bid, r => .refS (p.rename r.var) (r.borrow bid)
-| .refM p bid, r => .refM (p.rename r.var) (r.borrow bid)
-| v, _ => v
+@[simp]
+def Val.rename : Val -> Renaming -> Val
+  | .tuple vs, r => .tuple (vs.map (fun v' => v'.rename r))
+  | .arr vs, r => .arr (vs.map (fun v' => v'.rename r))
+  -- | .struct s fs, r => .struct s (fs.map (fun f => ⟨ f.fst, f.snd.rename r ⟩))
+  | .refS p bid, r => .refS (p.rename r.var) (r.borrow bid)
+  | .refM p bid, r => .refM (p.rename r.var) (r.borrow bid)
+  | v, _ => v
 
-@[simp] def SVal.rename : SVal → Renaming → SVal
-| .sym, _ => .sym
-| .val v, r => .val (v.rename r)
+@[simp]
+def SVal.rename : SVal → Renaming → SVal
+  | .sym, _ => .sym
+  | .val v, r => .val (v.rename r)
 
-@[simp] def renameOptVal : Option SVal → Renaming → Option SVal
-| .some sv, r => .some (sv.rename r)
-| .none, _ => .none
+@[simp]
+def renameOptVal : Option SVal → Renaming → Option SVal
+  | .some sv, r => .some (sv.rename r)
+  | .none, _ => .none

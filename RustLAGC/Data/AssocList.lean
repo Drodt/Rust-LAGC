@@ -18,7 +18,7 @@ inductive AssocList (α : Type u) (β : Type v) where
   | nil
   /-- Add a `key, value` pair to the list -/
   | cons (key : α) (value : β) (tail : AssocList α β)
-  deriving Inhabited
+deriving Inhabited
 
 namespace AssocList
 
@@ -27,7 +27,8 @@ namespace AssocList
 This is used to give specifications for all the `AssocList` functions
 in terms of corresponding list functions.
 -/
-@[simp] def toList : AssocList α β → List (α × β)
+@[simp]
+def toList : AssocList α β → List (α × β)
   | nil => []
   | cons a b es => (a, b) :: es.toList
 
@@ -38,9 +39,10 @@ instance : EmptyCollection (AssocList α β) := ⟨nil⟩
 /-- `O(1)`. Is the list empty? -/
 def isEmpty : AssocList α β → Bool
   | nil => true
-  | _   => false
+  | _ => false
 
-@[simp] theorem isEmpty_eq (l : AssocList α β) : isEmpty l = l.toList.isEmpty := by
+@[simp]
+theorem isEmpty_eq (l : AssocList α β) : isEmpty l = l.toList.isEmpty := by
   cases l <;> simp [*, isEmpty, List.isEmpty]
 
 /-- The number of entries in an `AssocList`. -/
@@ -56,271 +58,332 @@ theorem length_toList (l : AssocList α β) : l.toList.length = l.length := by
   induction l <;> simp_all
 
 /-- `O(n)`. Fold a monadic function over the list, from head to tail. -/
-@[specialize] def foldlM [Monad m] (f : δ → α → β → m δ) : (init : δ) → AssocList α β → m δ
-  | d, nil         => pure d
+@[specialize]
+def foldlM [Monad m] (f : δ → α → β → m δ) : (init : δ) → AssocList α β → m δ
+  | d, nil => pure d
   | d, cons a b es => do foldlM f (← f d a b) es
 
-@[simp] theorem foldlM_eq [Monad m] (f : δ → α → β → m δ) (init l) :
-    foldlM f init l = l.toList.foldlM (fun d (a, b) => f d a b) init := by
+@[simp]
+theorem foldlM_eq [Monad m] (f : δ → α → β → m δ) (init l)
+    : foldlM f init l = l.toList.foldlM (fun d (a, b) => f d a b) init := by
   induction l generalizing init <;> simp [*, foldlM]
 
 /-- `O(n)`. Fold a function over the list, from head to tail. -/
-@[inline] def foldl (f : δ → α → β → δ) (init : δ) (as : AssocList α β) : δ :=
+@[inline]
+def foldl (f : δ → α → β → δ) (init : δ) (as : AssocList α β) : δ :=
   Id.run (foldlM (fun d a b => pure (f d a b)) init as)
 
-@[simp] theorem foldl_eq (f : δ → α → β → δ) (init l) :
-    foldl f init l = l.toList.foldl (fun d (a, b) => f d a b) init := by
+@[simp]
+theorem foldl_eq (f : δ → α → β → δ) (init l)
+    : foldl f init l = l.toList.foldl (fun d (a, b) => f d a b) init := by
   simp [foldl, foldlM_eq]
 
 /-- Optimized version of `toList`. -/
 def toListTR (as : AssocList α β) : List (α × β) :=
   as.foldl (init := #[]) (fun r a b => r.push (a, b)) |>.toList
 
-@[csimp] theorem toList_eq_toListTR : @toList = @toListTR := by
+@[csimp]
+theorem toList_eq_toListTR : @toList = @toListTR := by
   funext α β as; simp [toListTR]
 
 /-- `O(n)`. Run monadic function `f` on all elements in the list, from head to tail. -/
-@[specialize] def forM [Monad m] (f : α → β → m PUnit) : AssocList α β → m PUnit
-  | nil         => pure ⟨⟩
+@[specialize]
+def forM [Monad m] (f : α → β → m PUnit) : AssocList α β → m PUnit
+  | nil => pure ⟨⟩
   | cons a b es => do f a b; forM f es
 
-@[simp] theorem forM_eq [Monad m] (f : α → β → m PUnit) (l) :
-    forM f l = l.toList.forM (fun (a, b) => f a b) := by
+@[simp]
+theorem forM_eq [Monad m] (f : α → β → m PUnit) (l)
+    : forM f l = l.toList.forM (fun (a, b) => f a b) := by
   induction l <;> simp [*, forM]
 
 /-- `O(n)`. Map a function `f` over the keys of the list. -/
-@[simp] def mapKey (f : α → δ) : AssocList α β → AssocList δ β
-  | nil        => nil
+@[simp]
+def mapKey (f : α → δ) : AssocList α β → AssocList δ β
+  | nil => nil
   | cons k v t => cons (f k) v (mapKey f t)
 
-@[simp] theorem toList_mapKey (f : α → δ) (l : AssocList α β) :
-    (mapKey f l).toList = l.toList.map (fun (a, b) => (f a, b)) := by
+@[simp]
+theorem toList_mapKey (f : α → δ) (l : AssocList α β)
+    : (mapKey f l).toList = l.toList.map (fun (a, b) => (f a, b)) := by
   induction l <;> simp [*]
 
-@[simp] theorem length_mapKey : (mapKey f l).length = l.length := by
+@[simp]
+theorem length_mapKey : (mapKey f l).length = l.length := by
   induction l <;> simp_all
 
 /-- `O(n)`. Map a function `f` over the values of the list. -/
-@[simp] def mapVal (f : α → β → δ) : AssocList α β → AssocList α δ
-  | nil        => nil
+@[simp]
+def mapVal (f : α → β → δ) : AssocList α β → AssocList α δ
+  | nil => nil
   | cons k v t => cons k (f k v) (mapVal f t)
 
-@[simp] theorem toList_mapVal (f : α → β → δ) (l : AssocList α β) :
-    (mapVal f l).toList = l.toList.map (fun (a, b) => (a, f a b)) := by
+@[simp]
+theorem toList_mapVal (f : α → β → δ) (l : AssocList α β)
+    : (mapVal f l).toList = l.toList.map (fun (a, b) => (a, f a b)) := by
   induction l <;> simp [*]
 
-@[simp] theorem length_mapVal : (mapVal f l).length = l.length := by
+@[simp]
+theorem length_mapVal : (mapVal f l).length = l.length := by
   induction l <;> simp_all
 
 /-- `O(n)`. Returns the first entry in the list whose entry satisfies `p`. -/
-@[specialize] def findEntryP? (p : α → β → Bool) : AssocList α β → Option (α × β)
-  | nil         => none
+@[specialize]
+def findEntryP? (p : α → β → Bool) : AssocList α β → Option (α × β)
+  | nil => none
   | cons k v es => bif p k v then some (k, v) else findEntryP? p es
 
-@[simp] theorem findEntryP?_eq (p : α → β → Bool) (l : AssocList α β) :
-    findEntryP? p l = l.toList.find? fun (a, b) => p a b := by
+@[simp]
+theorem findEntryP?_eq (p : α → β → Bool) (l : AssocList α β)
+    : findEntryP? p l = l.toList.find? fun (a, b) => p a b := by
   induction l <;> simp [findEntryP?, List.find?_cons]; split <;> simp [*]
 
 /-- `O(n)`. Returns the first entry in the list whose key is equal to `a`. -/
-@[inline] def findEntry? [BEq α] (a : α) (l : AssocList α β) : Option (α × β) :=
+@[inline]
+def findEntry? [BEq α] (a : α) (l : AssocList α β) : Option (α × β) :=
   findEntryP? (fun k _ => k == a) l
 
-@[simp] theorem findEntry?_eq [BEq α] (a : α) (l : AssocList α β) :
-    findEntry? a l = l.toList.find? (·.1 == a) := findEntryP?_eq ..
+@[simp]
+theorem findEntry?_eq [BEq α] (a : α) (l : AssocList α β)
+    : findEntry? a l = l.toList.find? (·.1 == a) :=
+  findEntryP?_eq ..
 
 /-- `O(n)`. Returns the first value in the list whose key is equal to `a`. -/
 def find? [BEq α] (a : α) : AssocList α β → Option β
-  | nil         => none
-  | cons k v es => match k == a with
-    | true  => some v
-    | false => find? a es
+  | nil => none
+  | cons k v es =>
+      match k == a with
+      | true => some v
+      | false => find? a es
 
-theorem find?_eq_findEntry? [BEq α] (a : α) (l : AssocList α β) :
-    find? a l = (l.findEntry? a).map (·.2) := by
+theorem find?_eq_findEntry? [BEq α] (a : α) (l : AssocList α β)
+    : find? a l = (l.findEntry? a).map (·.2) := by
   induction l <;> simp [find?, List.find?_cons]; split <;> simp [*]
 
-@[simp] theorem find?_eq [BEq α] (a : α) (l : AssocList α β) :
-    find? a l = (l.toList.find? (·.1 == a)).map (·.2) := by simp [find?_eq_findEntry?]
+@[simp]
+theorem find?_eq [BEq α] (a : α) (l : AssocList α β)
+    : find? a l = (l.toList.find? (·.1 == a)).map (·.2) := by simp [find?_eq_findEntry?]
 
 /-- `O(n)`. Returns true if any entry in the list satisfies `p`. -/
-@[specialize] def any (p : α → β → Bool) : AssocList α β → Bool
-  | nil         => false
+@[specialize]
+def any (p : α → β → Bool) : AssocList α β → Bool
+  | nil => false
   | cons k v es => p k v || any p es
 
-@[simp] theorem any_eq (p : α → β → Bool) (l : AssocList α β) :
-    any p l = l.toList.any fun (a, b) => p a b := by induction l <;> simp [any, *]
+@[simp]
+theorem any_eq (p : α → β → Bool) (l : AssocList α β)
+    : any p l = l.toList.any fun (a, b) => p a b := by induction l <;> simp [any, *]
 
 /-- `O(n)`. Returns true if every entry in the list satisfies `p`. -/
-@[specialize] def all (p : α → β → Bool) : AssocList α β → Bool
-  | nil         => true
+@[specialize]
+def all (p : α → β → Bool) : AssocList α β → Bool
+  | nil => true
   | cons k v es => p k v && all p es
 
-@[simp] theorem all_eq (p : α → β → Bool) (l : AssocList α β) :
-    all p l = l.toList.all fun (a, b) => p a b := by induction l <;> simp [all, *]
+@[simp]
+theorem all_eq (p : α → β → Bool) (l : AssocList α β)
+    : all p l = l.toList.all fun (a, b) => p a b := by induction l <;> simp [all, *]
 
 /-- Returns true if every entry in the list satisfies `p`. -/
 def All (p : α → β → Prop) (l : AssocList α β) : Prop := ∀ a ∈ l.toList, p a.1 a.2
 
 /-- `O(n)`. Returns true if there is an element in the list whose key is equal to `a`. -/
-@[inline] def contains [BEq α] (a : α) (l : AssocList α β) : Bool := any (fun k _ => k == a) l
+@[inline]
+def contains [BEq α] (a : α) (l : AssocList α β) : Bool := any (fun k _ => k == a) l
 
-@[simp] theorem contains_eq [BEq α] (a : α) (l : AssocList α β) :
-    contains a l = l.toList.any (·.1 == a) := by
+@[simp]
+theorem contains_eq [BEq α] (a : α) (l : AssocList α β)
+    : contains a l = l.toList.any (·.1 == a) := by
   induction l <;> simp [*, contains]
 
 /--
 `O(n)`. Replace the first entry in the list
 with key equal to `a` to have key `a` and value `b`.
 -/
-@[simp] def replace [BEq α] (a : α) (b : β) : AssocList α β → AssocList α β
-  | nil         => nil
-  | cons k v es => match k == a with
-    | true  => cons a b es
-    | false => cons k v (replace a b es)
+@[simp]
+def replace [BEq α] (a : α) (b : β) : AssocList α β → AssocList α β
+  | nil => nil
+  | cons k v es =>
+      match k == a with
+      | true => cons a b es
+      | false => cons k v (replace a b es)
 
-@[simp] def replaceF (f : α -> Option α) : List α -> List α
+@[simp]
+def replaceF (f : α -> Option α) : List α -> List α
   | [] => []
-  | x :: xs => match f x with
-    | none => x :: replaceF f xs
-    | some a => a :: xs
+  | x :: xs =>
+      match f x with
+      | none => x :: replaceF f xs
+      | some a => a :: xs
 
-@[simp] theorem toList_replace [BEq α] (a : α) (b : β) (l : AssocList α β) :
-    (replace a b l).toList =
-    replaceF (bif ·.1 == a then some (a, b) else none) (l.toList) := by
+@[simp]
+theorem toList_replace [BEq α] (a : α) (b : β) (l : AssocList α β)
+    : (replace a b l).toList
+      = replaceF (bif ·.1 == a then some (a, b) else none) (l.toList) := by
   induction l <;> simp [replace]; split <;> simp [*]
 
-@[simp] theorem length_replace [BEq α] {a : α} : (replace a b l).length = l.length := by
+@[simp]
+theorem length_replace [BEq α] {a : α} : (replace a b l).length = l.length := by
   induction l
   · rfl
   · simp only [replace, length_cons]
     split <;> simp_all
 
-@[simp] def insert [BEq α] (m : AssocList α β) (k : α) (v : β) : AssocList α β :=
+@[simp]
+def insert [BEq α] (m : AssocList α β) (k : α) (v : β) : AssocList α β :=
   if m.contains k then
     m.replace k v
   else
     cons k v m
 
-@[simp] def noDups [BEq α] [LawfulBEq α] (m : AssocList α β) : Bool := match m with
-| AssocList.nil => true
-| AssocList.cons x _ lst' => ¬lst'.contains x ∧ noDups lst'
+@[simp]
+def noDups [BEq α] [LawfulBEq α] (m : AssocList α β) : Bool :=
+  match m with
+  | AssocList.nil => true
+  | AssocList.cons x _ lst' => ¬lst'.contains x ∧ noDups lst'
 
-theorem contains_replace [BEq α] [LawfulBEq α] (a k : α) (v : β) (l : AssocList α β) :
-    (l.replace k v).contains a = l.contains a := by
+theorem contains_replace [BEq α] [LawfulBEq α] (a k : α) (v : β) (l : AssocList α β)
+    : (l.replace k v).contains a = l.contains a := by
   induction l with
   | nil => rfl
   | cons k' v' t ih =>
-    simp only [replace]
-    split <;> simp_all [contains_eq]
+      simp only [replace]
+      split <;> simp_all [contains_eq]
 
-@[simp] theorem replace_preserves_noDups [BEq α] [LawfulBEq α] (m : AssocList α β) (k : α) (v : β) (hND : m.noDups) :
-  (m.replace k v).noDups := by
+@[simp]
+theorem replace_preserves_noDups [BEq α] [LawfulBEq α] (m : AssocList α β) (k : α) (v : β)
+    (hND : m.noDups)
+    : (m.replace k v).noDups := by
   induction m with
   | nil => rfl
   | cons k' v' t ih =>
-    simp only [replace]
-    split <;> simp_all [contains_replace, -contains_eq]
+      simp only [replace]
+      split <;> simp_all [contains_replace, -contains_eq]
 
-@[simp] theorem insert_preserves_noDups [BEq α] [LawfulBEq α] (m : AssocList α β) (k : α) (v : β) (hND : m.noDups) :
-  (m.insert k v).noDups := by
+@[simp]
+theorem insert_preserves_noDups [BEq α] [LawfulBEq α] (m : AssocList α β) (k : α) (v : β)
+    (hND : m.noDups)
+    : (m.insert k v).noDups := by
   simp only [insert]
   split
   · exact m.replace_preserves_noDups k v hND
   · simp_all [-contains_eq]
 
 theorem find?_eq_some_iff_mem [BEq α] [LawfulBEq α] (l : AssocList α β) (hND : l.noDups)
-    (a : α) (b : β) : l.find? a = some b ↔ (a, b) ∈ l.toList := by
+    (a : α) (b : β)
+    : l.find? a = some b ↔ (a, b) ∈ l.toList := by
   induction l with
   | nil => simp
   | cons k v t ih =>
-    simp only [noDups, decide_eq_true_eq, contains_eq, List.any_eq_true, beq_iff_eq] at hND
-    by_cases hk : k = a
-    · subst hk
-      simp only [find?, beq_self_eq_true, Option.some.injEq, toList, List.mem_cons, Prod.mk.injEq,
-        true_and]
-      exact ⟨fun h => .inl h.symm, fun h => h.elim Eq.symm fun h' => (hND.1 ⟨_, h', rfl⟩).elim⟩
-    · simp [find?, beq_eq_false_iff_ne.mpr hk, Ne.symm hk, ih hND.2, -find?_eq]
+      simp only [noDups, decide_eq_true_eq, contains_eq, List.any_eq_true, beq_iff_eq]
+        at hND
+      by_cases hk : k = a
+      · subst hk
+        simp only [find?, beq_self_eq_true, Option.some.injEq, toList, List.mem_cons,
+          Prod.mk.injEq, true_and]
+        exact ⟨
+          fun h => .inl h.symm,
+          fun h => h.elim Eq.symm fun h' => (hND.1 ⟨_, h', rfl⟩).elim
+        ⟩
+      · simp [find?, beq_eq_false_iff_ne.mpr hk, Ne.symm hk, ih hND.2, -find?_eq]
 
 /-- Without duplicate keys, finding the entry for `a` in the underlying list is the same as membership. -/
-theorem find?_toList_eq_some_iff_mem [BEq α] [LawfulBEq α] (l : AssocList α β) (hND : l.noDups)
-    (a : α) (b : β) : l.toList.find? (·.1 == a) = some (a, b) ↔ (a, b) ∈ l.toList := by
+theorem find?_toList_eq_some_iff_mem [BEq α] [LawfulBEq α] (l : AssocList α β)
+    (hND : l.noDups) (a : α) (b : β)
+    : l.toList.find? (·.1 == a) = some (a, b) ↔ (a, b) ∈ l.toList := by
   rw [← find?_eq_some_iff_mem l hND, find?_eq, Option.map_eq_some_iff]
   constructor
   · intro h; exact ⟨_, h, rfl⟩
   · rintro ⟨⟨y, w⟩, hp, rfl⟩
     rwa [show y = a by simpa using List.find?_some hp] at hp
 
-theorem noDups_iff_nodup [BEq α] [LawfulBEq α] (l : AssocList α β) :
-    l.noDups ↔ (l.toList.map (·.1)).Nodup := by
+theorem noDups_iff_nodup [BEq α] [LawfulBEq α] (l : AssocList α β)
+    : l.noDups ↔ (l.toList.map (·.1)).Nodup := by
   induction l with
   | nil => simp
   | cons k v t ih =>
-    simp only [noDups, decide_eq_true_eq, toList, List.map_cons, List.nodup_cons, ← ih]
-    simp [contains_eq]
+      simp only [noDups, decide_eq_true_eq, toList, List.map_cons, List.nodup_cons, ← ih]
+      simp [contains_eq]
 
-theorem contains_mapVal [BEq α] (f : α → β → δ) (a : α) (l : AssocList α β) :
-    (l.mapVal f).contains a = l.contains a := by
+theorem contains_mapVal [BEq α] (f : α → β → δ) (a : α) (l : AssocList α β)
+    : (l.mapVal f).contains a = l.contains a := by
   simp [contains_eq, List.any_map, Function.comp_def]
 
 theorem mapVal_preserves_noDups [BEq α] [LawfulBEq α] (f : α → β → δ) (l : AssocList α β)
-    (hND : l.noDups) : (l.mapVal f).noDups := by
+    (hND : l.noDups)
+    : (l.mapVal f).noDups := by
   rw [noDups_iff_nodup] at *
   simpa [List.map_map, Function.comp_def] using hND
 
 /-- `O(n)`. Remove the first entry in the list with key equal to `a`. -/
-@[specialize, simp] def eraseP (p : α → β → Bool) : AssocList α β → AssocList α β
-  | nil         => nil
+@[specialize, simp]
+def eraseP (p : α → β → Bool) : AssocList α β → AssocList α β
+  | nil => nil
   | cons k v es => bif p k v then es else cons k v (eraseP p es)
 
-@[simp] theorem toList_eraseP (p) (l : AssocList α β) :
-    (eraseP p l).toList = l.toList.eraseP fun (a, b) => p a b := by
+@[simp]
+theorem toList_eraseP (p) (l : AssocList α β)
+    : (eraseP p l).toList = l.toList.eraseP fun (a, b) => p a b := by
   induction l <;> simp [List.eraseP, cond]; split <;> simp [*]
 
 /-- `O(n)`. Remove the first entry in the list with key equal to `a`. -/
-@[inline] def erase [BEq α] (a : α) (l : AssocList α β) : AssocList α β :=
+@[inline]
+def erase [BEq α] (a : α) (l : AssocList α β) : AssocList α β :=
   eraseP (fun k _ => k == a) l
 
-@[simp] theorem toList_erase [BEq α] (a : α) (l : AssocList α β) :
-    (erase a l).toList = l.toList.eraseP (·.1 == a) := toList_eraseP ..
+@[simp]
+theorem toList_erase [BEq α] (a : α) (l : AssocList α β)
+    : (erase a l).toList = l.toList.eraseP (·.1 == a) :=
+  toList_eraseP ..
 
 /--
 `O(n)`. Replace the first entry `a', b` in the list
 with key equal to `a` to have key `a` and value `f a' b`.
 -/
-@[simp] def modify [BEq α] (a : α) (f : α → β → β) : AssocList α β → AssocList α β
-  | nil         => nil
-  | cons k v es => match k == a with
-    | true  => cons a (f k v) es
-    | false => cons k v (modify a f es)
+@[simp]
+def modify [BEq α] (a : α) (f : α → β → β) : AssocList α β → AssocList α β
+  | nil => nil
+  | cons k v es =>
+      match k == a with
+      | true => cons a (f k v) es
+      | false => cons k v (modify a f es)
 
-@[simp] theorem toList_modify [BEq α] (a : α) (l : AssocList α β) :
-    (modify a f l).toList =
-    replaceF (fun (k, v) => bif k == a then some (a, f k v) else none) (l.toList) := by
+@[simp]
+theorem toList_modify [BEq α] (a : α) (l : AssocList α β)
+    : (modify a f l).toList
+      = replaceF (fun (k, v) => bif k == a then some (a, f k v) else none)
+          (l.toList) := by
   simp [cond]
-  induction l with simp [replaceF]
+  induction l with
+      simp [replaceF]
   | cons k v es ih => cases k == a <;> simp [ih]
 
-@[simp] theorem length_modify [BEq α] {a : α} : (modify a f l).length = l.length := by
+@[simp]
+theorem length_modify [BEq α] {a : α} : (modify a f l).length = l.length := by
   induction l
   · rfl
   · simp only [modify, length_cons]
     split <;> simp_all
 
 /-- The implementation of `ForIn`, which enables `for (k, v) in aList do ...` notation. -/
-@[specialize] protected def forIn [Monad m]
-    (as : AssocList α β) (init : δ) (f : (α × β) → δ → m (ForInStep δ)) : m δ :=
+@[specialize]
+protected def forIn [Monad m]
+    (as : AssocList α β) (init : δ) (f : (α × β) → δ → m (ForInStep δ))
+    : m δ :=
   match as with
   | nil => pure init
   | cons k v es => do
-    match (← f (k, v) init) with
-    | ForInStep.done d  => pure d
-    | ForInStep.yield d => es.forIn d f
+      match (← f (k, v) init) with
+      | ForInStep.done d => pure d
+      | ForInStep.yield d => es.forIn d f
 
 instance [Monad m] : ForIn m (AssocList α β) (α × β) where
   forIn := AssocList.forIn
 
-@[simp] theorem forIn_eq [Monad m] (l : AssocList α β) (init : δ)
-    (f : (α × β) → δ → m (ForInStep δ)) : forIn l init f = forIn l.toList init f := by
+@[simp]
+theorem forIn_eq [Monad m] (l : AssocList α β) (init : δ)
+    (f : (α × β) → δ → m (ForInStep δ))
+    : forIn l init f = forIn l.toList init f := by
   simp only [forIn]
   induction l generalizing init <;> simp [AssocList.forIn]
   congr; funext a; split <;> simp [*]
@@ -334,18 +397,22 @@ instance : Std.ToStream (AssocList α β) (AssocList α β) := ⟨fun x => x⟩
 instance : Std.Stream (AssocList α β) (α × β) := ⟨pop?⟩
 
 /-- Converts a list into an `AssocList`. This is the inverse function to `AssocList.toList`. -/
-@[simp] def _root_.List.toAssocList : List (α × β) → AssocList α β
-  | []          => nil
+@[simp]
+def _root_.List.toAssocList : List (α × β) → AssocList α β
+  | [] => nil
   | (a,b) :: es => cons a b (toAssocList es)
 
-@[simp] theorem _root_.List.toList_toAssocList (l : List (α × β)) : l.toAssocList.toList = l := by
+@[simp]
+theorem _root_.List.toList_toAssocList (l : List (α × β)) : l.toAssocList.toList = l := by
   induction l <;> simp [*]
 
-@[simp] theorem toList_toAssocList (l : AssocList α β) : l.toList.toAssocList = l := by
+@[simp]
+theorem toList_toAssocList (l : AssocList α β) : l.toList.toAssocList = l := by
   induction l <;> simp [*]
 
-@[simp] theorem _root_.List.length_toAssocList (l : List (α × β)) :
-    l.toAssocList.length = l.length := by
+@[simp]
+theorem _root_.List.length_toAssocList (l : List (α × β))
+    : l.toAssocList.length = l.length := by
   induction l <;> simp [*]
 
 /-- Implementation of `==` on `AssocList`. -/
@@ -362,12 +429,20 @@ Boolean equality for `AssocList`.
 instance [BEq α] [BEq β] : BEq (AssocList α β) where beq := AssocList.beq
 
 @[simp] theorem beq_nil₂ [BEq α] [BEq β] : ((.nil : AssocList α β) == .nil) = true := rfl
-@[simp] theorem beq_nil_cons [BEq α] [BEq β] : ((.nil : AssocList α β) == .cons a b t) = false :=
+
+@[simp]
+theorem beq_nil_cons [BEq α] [BEq β] : ((.nil : AssocList α β) == .cons a b t) = false :=
   rfl
-@[simp] theorem beq_cons_nil [BEq α] [BEq β] : ((.cons a b t : AssocList α β) == .nil) = false :=
+
+@[simp]
+theorem beq_cons_nil [BEq α] [BEq β] : ((.cons a b t : AssocList α β) == .nil) = false :=
   rfl
-@[simp] theorem beq_cons₂ [BEq α] [BEq β] :
-    ((.cons a b t : AssocList α β) == .cons a' b' t') = (a == a' && b == b' && t == t') := rfl
+
+@[simp]
+theorem beq_cons₂ [BEq α] [BEq β]
+    : ((.cons a b t : AssocList α β) == .cons a' b' t')
+      = (a == a' && b == b' && t == t') :=
+  rfl
 
 instance [BEq α] [LawfulBEq α] [BEq β] [LawfulBEq β] : LawfulBEq (AssocList α β) where
   rfl {L} := by induction L <;> simp_all
@@ -375,13 +450,14 @@ instance [BEq α] [LawfulBEq α] [BEq β] [LawfulBEq β] : LawfulBEq (AssocList 
     induction L generalizing M with
     | nil => cases M <;> simp_all
     | cons a b L ih =>
-      cases M with
-      | nil => simp_all
-      | cons a' b' M =>
-        simp_all only [beq_cons₂, Bool.and_eq_true, beq_iff_eq, cons.injEq, true_and, and_imp]
-        exact fun _ _ => ih
+        cases M with
+        | nil => simp_all
+        | cons a' b' M =>
+            simp_all only [beq_cons₂, Bool.and_eq_true, beq_iff_eq, cons.injEq, true_and,
+              and_imp]
+            exact fun _ _ => ih
 
-protected theorem beq_eq [BEq α] [BEq β] {l m : AssocList α β} :
-    (l == m) = (l.toList == m.toList) := by
+protected theorem beq_eq [BEq α] [BEq β] {l m : AssocList α β}
+    : (l == m) = (l.toList == m.toList) := by
   simp [(· == ·)]
   induction l generalizing m <;> cases m <;> simp [*, (· == ·), AssocList.beq, List.beq]

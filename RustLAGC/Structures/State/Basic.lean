@@ -23,13 +23,15 @@ namespace SymState
 
 @[simp] def all (σ : SymState) := σ.list.all
 
-@[simp] def insert (σ : SymState) (x : LVar) (sv : SVal) : SymState :=
-  ⟨ σ.list.insert x sv, σ.list.insert_preserves_noDups x sv σ.noDups ⟩
+@[simp]
+def insert (σ : SymState) (x : LVar) (sv : SVal) : SymState :=
+  ⟨σ.list.insert x sv, σ.list.insert_preserves_noDups x sv σ.noDups⟩
 
 /--
   State update
 -/
-@[simp] def updateVar (σ : SymState) (x : LVar)  (v : SVal) : SymState := σ.insert x v
+@[simp]
+def updateVar (σ : SymState) (x : LVar) (v : SVal) : SymState := σ.insert x v
 
 -- TODO: Consider cases with arrays, tuples, strcuts, enums (p.2)
 -- Not trivial, requires wild typing stuff
@@ -40,26 +42,31 @@ namespace SymState
 /--
   Symbolic variables of a symbolic state
 -/
-@[simp] def symb (σ : SymState) : List LVar :=
+@[simp]
+def symb (σ : SymState) : List LVar :=
   (σ.list.toList.filter (fun p => p.snd == sym)).map (fun c => c.fst)
 
 /--
   Domain of a symbolic state
 -/
-@[simp] def dom (σ : SymState) : List LVar :=
+@[simp]
+def dom (σ : SymState) : List LVar :=
   σ.list.toList.map fun x => x.fst
 
-@[simp] def introSymVars (σ : SymState) (Xs : List LVar) : SymState :=
+@[simp]
+def introSymVars (σ : SymState) (Xs : List LVar) : SymState :=
   Xs.foldl (fun σ => fun X => σ.updateVar X SVal.sym) σ
 
-@[simp] def range (σ : SymState) : List SVal :=
+@[simp]
+def range (σ : SymState) : List SVal :=
   σ.list.toList.map fun x => x.snd
 
 @[simp] def isConcrete (σ : SymState) : Bool := σ.symb.isEmpty
 
 @[simp] def containsVar (σ : SymState) (x : LVar) := ¬(σ.dom.contains x)
 
-@[simp] def containsBId (σ : SymState) (b : BId) :=
+@[simp]
+def containsBId (σ : SymState) (b : BId) :=
   σ.range.any (fun x => x.containsBId b)
 
 end SymState
@@ -70,21 +77,35 @@ instance : Inhabited SymState where
 /--
   Def. 2.3. `σ1.extends σ2` iff `σ1` extends `σ2`, i.e. `σ2 ⊆ σ1`.
 -/
-@[simp] def SymState.extends (σ1 σ2 : SymState) : Bool :=
+@[simp]
+def SymState.extends (σ1 σ2 : SymState) : Bool :=
   σ2.all (fun x v => σ1.find? x == some v)
 
 instance : BEq SymState where
-  beq (σ1 σ2 : SymState) : Bool := σ1.dom.all (λ x => x ∈ σ2.dom) ∧ σ2.dom.all (λ x => x ∈ σ1.dom) ∧ σ2.extends σ1
+  beq (σ1 σ2 : SymState) : Bool :=
+    σ1.dom.all (λ x => x ∈ σ2.dom) ∧ σ2.dom.all (λ x => x ∈ σ1.dom) ∧ σ2.extends σ1
 
 -- Def. 3.20
-@[simp] def SymState.eqModR (σ1 σ2 : SymState) (xs : List LVar) : Prop :=
+@[simp]
+def SymState.eqModR (σ1 σ2 : SymState) (xs : List LVar) : Prop :=
   σ1.dom.all (fun x => (x ∈ xs) -> x ∈ σ2.dom)
   ∧ σ2.dom.all (fun x => (x ∈ xs) -> x ∈ σ1.dom)
   ∧ (∀ x ∈ σ1.dom, (x ∈ xs) -> σ1.find? x = σ2.find? x)
   ∧ ∃ r : Renaming,
-    r.bijective
-    ∧ (∀ x ∈ σ1.dom, (¬x ∈ xs) → r.var x ∈ σ2.dom ∧ ¬(r.var x ∈ xs) ∧ σ1.find? x = renameOptVal (σ2.find? (r.var x)) r.inv)
-    ∧ (∀ x ∈ σ2.dom, (¬x ∈ xs) → r.varInv x ∈ σ1.dom ∧ ¬(r.varInv x ∈ xs) ∧ σ2.find? x = renameOptVal (σ1.find? (r.varInv x)) r)
+      r.bijective
+      ∧ (∀ x ∈ σ1.dom,
+          (¬x ∈ xs)
+          → r.var x ∈ σ2.dom
+            ∧ ¬(r.var x ∈ xs)
+            ∧ σ1.find? x = renameOptVal (σ2.find? (r.var x)) r.inv)
+      ∧ (∀ x ∈ σ2.dom,
+          (¬x ∈ xs)
+          → r.varInv x ∈ σ1.dom
+            ∧ ¬(r.varInv x ∈ xs)
+            ∧ σ2.find? x = renameOptVal (σ1.find? (r.varInv x)) r)
 
 instance : Repr SymState where
-  reprPrec σ _ := "[" ++ σ.toList.foldl (fun r x => r ++ repr x.1 ++ "|->" ++ repr x.2 ++ ",") .nil ++ "]"
+  reprPrec σ _ :=
+    "["
+    ++ σ.toList.foldl (fun r x => r ++ repr x.1 ++ "|->" ++ repr x.2 ++ ",") .nil
+    ++ "]"

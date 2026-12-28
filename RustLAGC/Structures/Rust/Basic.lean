@@ -21,84 +21,87 @@ inductive CId where
 deriving instance BEq, DecidableEq, ReflBEq, LawfulBEq for CId
 
 instance : Repr CId where
-  reprPrec i p := match i with
-  | ⟨n⟩ => reprPrec n p
+  reprPrec i p :=
+    match i with
+    | ⟨n⟩ => reprPrec n p
 
 /--
   Enum of allowed operations in Rust
 -/
 inductive ROp where
-| add
-| sub
-| mul
-| le
+  | add
+  | sub
+  | mul
+  | le
 -- Expand on demand
-  deriving DecidableEq
+deriving DecidableEq
 
 instance : Repr ROp where
-  reprPrec o _ := match o with
-  | .add => "+"
-  | .sub => "-"
-  | .mul => "*"
-  | .le => "<="
+  reprPrec o _ :=
+    match o with
+    | .add => "+"
+    | .sub => "-"
+    | .mul => "*"
+    | .le => "<="
 
 inductive RPat where
-| wild : RPat
-| v : Val → RPat
-| pv : LVar → RPat
--- | tuple : List RPat → RPat
-| or : RPat → RPat → RPat
+  | wild : RPat
+  | v : Val → RPat
+  | pv : LVar → RPat
+  -- | tuple : List RPat → RPat
+  | or : RPat → RPat → RPat
 deriving DecidableEq, BEq, ReflBEq, LawfulBEq
 
-def RPat.reprPrec (pat : RPat) (_ : Nat) : Std.Format := match pat with
-| .wild => "_"
-| .v vl => repr vl
-| .pv x => repr x
-| .or p1 p2 => (reprPrec p1 0) ++ " | " ++ reprPrec p2 0
+def RPat.reprPrec (pat : RPat) (_ : Nat) : Std.Format :=
+  match pat with
+  | .wild => "_"
+  | .v vl => repr vl
+  | .pv x => repr x
+  | .or p1 p2 => (reprPrec p1 0) ++ " | " ++ reprPrec p2 0
 
 instance : Repr RPat where
   reprPrec := RPat.reprPrec
 
 mutual
-inductive RStmt where
-| expr : RExp → RStmt
-| decl : RVar → RExp → RStmt
+  inductive RStmt where
+    | expr : RExp → RStmt
+    | decl : RVar → RExp → RStmt
 
-structure RArm where
-  pat : RPat
-  body : RExp
+  structure RArm where
+    pat : RPat
+    body : RExp
 
-/--
-  Type of Rust statements
--/
-inductive RExp where
-  | v     : Val   → RExp
-  | x     : RVar   → RExp
-  | not   : RExp → RExp
-  | op    : RExp → ROp → RExp → RExp
-  | assign : RExp → RExp → RExp
-  | arr   : List RExp → RExp
-  | tuple : List RExp → RExp
-  | call : String → List RExp → RExp
-  -- method call, skipped as it's the same as a normal call
-  | mtch : RExp → List RArm → RExp
-  -- struct field access
-  | tplField : RExp → Nat → RExp
-  | index : RExp → RExp → RExp
-  | refS : RExp → RExp
-  | refM : RExp → RExp
-  | brk : Label → RExp → RExp
-  | cont : Label → RExp
-  | ret : RExp → RExp
-  -- struct
-  | enumerate : RExp → Nat → RExp
-  | block : List RStmt → RExp → RExp
-  | ife   : RExp → RExp → RExp → RExp
-  | loop  : Label → RExp → RExp
-  | panic : RExp
-  -- loop frame: label, body of the loop (to restart it), expression currently evaluated
-  | lframe : Label → RExp → RExp → RExp
-  | get : CId → RExp
+  /--
+    Type of Rust statements
+  -/
+  inductive RExp where
+    | v : Val → RExp
+    | x : RVar → RExp
+    | not : RExp → RExp
+    | op : RExp → ROp → RExp → RExp
+    | assign : RExp → RExp → RExp
+    | arr : List RExp → RExp
+    | tuple : List RExp → RExp
+    | call : String → List RExp → RExp
+    -- method call, skipped as it's the same as a normal call
+    | mtch : RExp → List RArm → RExp
+    -- struct field access
+    | tplField : RExp → Nat → RExp
+    | index : RExp → RExp → RExp
+    | refS : RExp → RExp
+    | refM : RExp → RExp
+    | brk : Label → RExp → RExp
+    | cont : Label → RExp
+    | ret : RExp → RExp
+    -- struct
+    | enumerate : RExp → Nat → RExp
+    | block : List RStmt → RExp → RExp
+    | ife : RExp → RExp → RExp → RExp
+    | loop : Label → RExp → RExp
+    | panic : RExp
+    -- loop frame: label, body of the loop (to restart it), expression currently evaluated
+    | lframe : Label → RExp → RExp → RExp
+    | get : CId → RExp
   deriving Inhabited
 end
 
@@ -117,68 +120,93 @@ open Std in
 
 mutual
 
-def RStmt.reprPrec : RStmt → Nat → Format
-| .expr e, p => RExp.reprPrec e p
-| .decl x e, p => "let " ++ x ++ " = " ++ (RExp.reprPrec e p)
+  def RStmt.reprPrec : RStmt → Nat → Format
+    | .expr e, p => RExp.reprPrec e p
+    | .decl x e, p => "let " ++ x ++ " = " ++ (RExp.reprPrec e p)
 
-/--
-  Pretty-printer for expressions in Rust-like syntax, e.g.
-  `if !b { (x + 1, [tt, ff]) } else { panic!() }`.
-  Values are printed with the `Repr Val` instance. Parentheses are only added where
-  precedence requires them; `if`, `loop` and assignments `lhs = rhs` are parenthesized when
-  used as an operand.
--/
-def RExp.reprPrec : RExp → Nat → Format
-  | .v val, p => Repr.reprPrec val p
-  | .x y, _ => Format.text y
-  | .not e, _ => "!" ++ RExp.reprPrec e max_prec
-  | .refS e, _ => "&" ++ RExp.reprPrec e max_prec
-  | .refM e, _ => "&mut " ++ RExp.reprPrec e max_prec
-  | .block s e, _ => "{" ++ (Format.joinSep (s.map (RStmt.reprPrec · 0)) (";" ++ Format.line)) ++ RExp.reprPrec e max_prec ++ "}"
-  | .op e1 o e2, p =>
-    -- binary operators are left-associative
-    let f := RExp.reprPrec e1 o.prec ++ " " ++ repr o ++ " " ++ RExp.reprPrec e2 (o.prec + 1)
-    if p > o.prec then Format.paren f else f
-  | .ife c t e, p =>
-    let f := "if " ++ RExp.reprPrec c 0 ++ " { " ++ RExp.reprPrec t 0 ++ " } else { "
-      ++ RExp.reprPrec e 0 ++ " }"
-    if p > 0 then Format.paren f else f
-  | .loop lbl body, p =>
-    let lbl' := if lbl.startsWith "'" then lbl else "'" ++ lbl
-    let f := lbl' ++ ": loop { " ++ RExp.reprPrec body 0 ++ " }"
-    if p > 0 then Format.paren f else f
-  | .lframe lbl _ body, p =>
-    let lbl' := if lbl.startsWith "'" then lbl else "'" ++ lbl
-    let f := ": lframe(" ++ lbl' ++ ", " ++ RExp.reprPrec body 0 ++ ")"
-    if p > 0 then Format.paren f else f
-  | .assign lhs rhs, p =>
-    -- assignment binds weakest, so it is parenthesized inside any other operator
-    let f := RExp.reprPrec lhs 1 ++ " = " ++ RExp.reprPrec rhs 0
-    if p > 0 then Format.paren f else f
-  | .panic, _ => "panic!()"
-  | .tuple es, _ =>
-    Format.paren (Format.joinSep (es.attach.map fun ⟨e, _⟩ => RExp.reprPrec e 0) ("," ++ Format.line))
-  | .arr es, _ =>
-    Format.bracket "[" (Format.joinSep (es.attach.map fun ⟨e, _⟩ => RExp.reprPrec e 0) ("," ++ Format.line)) "]"
-  | .call foo es, _ => foo ++ "(" ++ (Format.joinSep (es.attach.map fun ⟨e, _⟩ => RExp.reprPrec e 0) ("," ++ Format.line)) ++ ")"
-  | .index e1 e2, _ => (RExp.reprPrec e1 0) ++ "[" ++ RExp.reprPrec e2 0 ++ "]"
-  | .enumerate e n, _ => "[" ++ RExp.reprPrec e 0 ++ "; " ++ repr n ++ "]"
-  | .get i, _ => "?" ++ repr i
-  | .ret e, _ => "return " ++ RExp.reprPrec e 0
-  | .brk lbl e, _ =>
-    let lbl' := if lbl.startsWith "'" then lbl else "'" ++ lbl
-    "break " ++ lbl' ++ RExp.reprPrec e 0
-  | .cont lbl, _ =>
-    let lbl' := if lbl.startsWith "'" then lbl else "'" ++ lbl
-    "continue " ++ lbl'
-  | .tplField e n, p => (RExp.reprPrec e p) ++ "." ++ repr n
-  | .mtch e arms, _ =>
-    "match " ++ (RExp.reprPrec e 0) ++ " " ++ Format.bracket "{" (Format.joinSep (arms.map (RArm.reprPrec · 0)) ("," ++ Format.line)) "}"
+  /--
+    Pretty-printer for expressions in Rust-like syntax, e.g.
+    `if !b { (x + 1, [tt, ff]) } else { panic!() }`.
+    Values are printed with the `Repr Val` instance. Parentheses are only added where
+    precedence requires them; `if`, `loop` and assignments `lhs = rhs` are parenthesized when
+    used as an operand.
+  -/
+  def RExp.reprPrec : RExp → Nat → Format
+    | .v val, p => Repr.reprPrec val p
+    | .x y, _ => Format.text y
+    | .not e, _ => "!" ++ RExp.reprPrec e max_prec
+    | .refS e, _ => "&" ++ RExp.reprPrec e max_prec
+    | .refM e, _ => "&mut " ++ RExp.reprPrec e max_prec
+    | .block s e, _ =>
+        "{"
+        ++ (Format.joinSep (s.map (RStmt.reprPrec · 0)) (";" ++ Format.line))
+        ++ RExp.reprPrec e max_prec
+        ++ "}"
+    | .op e1 o e2, p =>
+        -- binary operators are left-associative
+        let f :=
+          RExp.reprPrec e1 o.prec ++ " " ++ repr o ++ " " ++ RExp.reprPrec e2 (o.prec + 1)
+        if p > o.prec then Format.paren f else f
+    | .ife c t e, p =>
+        let f :=
+          "if "
+          ++ RExp.reprPrec c 0
+          ++ " { "
+          ++ RExp.reprPrec t 0
+          ++ " } else { "
+          ++ RExp.reprPrec e 0
+          ++ " }"
+        if p > 0 then Format.paren f else f
+    | .loop lbl body, p =>
+        let lbl' := if lbl.startsWith "'" then lbl else "'" ++ lbl
+        let f := lbl' ++ ": loop { " ++ RExp.reprPrec body 0 ++ " }"
+        if p > 0 then Format.paren f else f
+    | .lframe lbl _ body, p =>
+        let lbl' := if lbl.startsWith "'" then lbl else "'" ++ lbl
+        let f := ": lframe(" ++ lbl' ++ ", " ++ RExp.reprPrec body 0 ++ ")"
+        if p > 0 then Format.paren f else f
+    | .assign lhs rhs, p =>
+        -- assignment binds weakest, so it is parenthesized inside any other operator
+        let f := RExp.reprPrec lhs 1 ++ " = " ++ RExp.reprPrec rhs 0
+        if p > 0 then Format.paren f else f
+    | .panic, _ => "panic!()"
+    | .tuple es, _ =>
+        Format.paren
+          (Format.joinSep (es.attach.map fun ⟨e, _⟩ => RExp.reprPrec e 0)
+            ("," ++ Format.line))
+    | .arr es, _ =>
+        Format.bracket "["
+          (Format.joinSep (es.attach.map fun ⟨e, _⟩ => RExp.reprPrec e 0)
+            ("," ++ Format.line))
+          "]"
+    | .call foo es, _ =>
+        foo
+        ++ "("
+        ++ (Format.joinSep (es.attach.map fun ⟨e, _⟩ => RExp.reprPrec e 0)
+              ("," ++ Format.line))
+        ++ ")"
+    | .index e1 e2, _ => (RExp.reprPrec e1 0) ++ "[" ++ RExp.reprPrec e2 0 ++ "]"
+    | .enumerate e n, _ => "[" ++ RExp.reprPrec e 0 ++ "; " ++ repr n ++ "]"
+    | .get i, _ => "?" ++ repr i
+    | .ret e, _ => "return " ++ RExp.reprPrec e 0
+    | .brk lbl e, _ =>
+        let lbl' := if lbl.startsWith "'" then lbl else "'" ++ lbl
+        "break " ++ lbl' ++ RExp.reprPrec e 0
+    | .cont lbl, _ =>
+        let lbl' := if lbl.startsWith "'" then lbl else "'" ++ lbl
+        "continue " ++ lbl'
+    | .tplField e n, p => (RExp.reprPrec e p) ++ "." ++ repr n
+    | .mtch e arms, _ =>
+        "match "
+        ++ (RExp.reprPrec e 0)
+        ++ " "
+        ++ Format.bracket "{"
+            (Format.joinSep (arms.map (RArm.reprPrec · 0)) ("," ++ Format.line)) "}"
 
--- Match on the structure instead of using projections, so that `body` is visibly a subterm
--- for structural recursion.
-def RArm.reprPrec : RArm → Nat → Format
-  | ⟨pat, body⟩, _ => (repr pat) ++ " => " ++ (RExp.reprPrec body 0)
+  -- Match on the structure instead of using projections, so that `body` is visibly a subterm
+  -- for structural recursion.
+  def RArm.reprPrec : RArm → Nat → Format
+    | ⟨pat, body⟩, _ => (repr pat) ++ " => " ++ (RExp.reprPrec body 0)
 
 end
 
@@ -186,252 +214,332 @@ instance : Repr RExp where
   reprPrec := RExp.reprPrec
 
 -- Prints `if !b { (x * (y + 1), [8, tt]) } else { 'l: loop { panic!() } }`
-#eval RExp.ife (.not (.x "b"))
-  (.tuple [.op (.x "x") .mul (.op (.x "y") .add (.v (.z 1))), .arr [.v (.z 8), .v (.b true)]])
-  (.loop "l" .panic)
+#eval
+  RExp.ife (.not (.x "b"))
+    (.tuple [
+      .op (.x "x") .mul (.op (.x "y") .add (.v (.z 1))),
+      .arr [.v (.z 8), .v (.b true)]
+    ])
+    (.loop "l" .panic)
 
 -- Prints `(&x, &mut (y + 1))`
 #eval RExp.tuple [.refS (.x "x"), .refM (.op (.x "y") .add (.v (.z 1)))]
 
 -- Prints `if b { x = x * 2 } else { !(y = tt) }`
-#eval RExp.ife (.x "b") (.assign (.x "x") (.op (.x "x") .mul (.v (.z 2))))
-  (.not (.assign (.x "y") (.v (.b true))))
+#eval
+  RExp.ife (.x "b") (.assign (.x "x") (.op (.x "x") .mul (.v (.z 2))))
+    (.not (.assign (.x "y") (.v (.b true))))
 
 @[elab_as_elim, induction_eliminator]
 def RExp.induction {motive : RExp -> Sort v}
-  (v : ∀ val : Val, motive (RExp.v val))
-  (pv : ∀ y : RVar, motive (RExp.x y))
-  (not : ∀ e : RExp, motive e → motive (RExp.not e))
-  (block : ∀ s : List RStmt, ∀ e : RExp, motive e → motive (RExp.block s e))
-  (op : ∀ op' : ROp, ∀ e1 e2 : RExp, motive e1 → motive e2 → motive (RExp.op e1 op' e2))
-  (ife : ∀ e1 e2 e3 : RExp, motive e1 → motive e2 → motive e3 → motive (RExp.ife e1 e2 e3))
-  (loop : ∀ lbl : Label, ∀ e : RExp, motive e → motive (RExp.loop lbl e))
-  (lframe : ∀ lbl : Label, ∀ body e : RExp, motive body → motive e → motive (RExp.lframe lbl body e))
-  (panic : motive RExp.panic)
-  (tuple : ∀ vs : List RExp, (∀ v ∈ vs, motive v) → motive (RExp.tuple vs))
-  (arr : ∀ vs : List RExp, (∀ v ∈ vs, motive v) → motive (RExp.arr vs))
-  (call : ∀ foo : String, ∀ es : List RExp, (∀ e ∈ es, motive e) → motive (RExp.call foo es))
-  (refS : ∀ e : RExp, motive e → motive (RExp.refS e))
-  (refM : ∀ e : RExp, motive e → motive (RExp.refM e))
-  (assign : ∀ e1 e2 : RExp, motive e1 → motive e2 → motive (RExp.assign e1 e2))
-  (index : ∀ e1 e2 : RExp, motive e1 → motive e2 → motive (RExp.index e1 e2))
-  (enumerate : ∀ n : Nat, ∀ e : RExp, motive e → motive (RExp.enumerate e n))
-  (get : ∀ i : CId, motive (RExp.get i))
-  (ret : ∀ e : RExp, motive e → motive (RExp.ret e))
-  (brk : ∀ lbl : Label, ∀ e : RExp, motive e → motive (RExp.brk lbl e))
-  (cont : ∀ lbl : Label, motive (RExp.cont lbl))
-  (tplField : ∀ e : RExp, ∀ n : Nat, motive e → motive (RExp.tplField e n))
-  (mtch : ∀ e : RExp, ∀ arms : List RArm, motive e → motive (RExp.mtch e arms))
-  (e : RExp) : motive e := match e with
+    (v : ∀ val : Val, motive (RExp.v val))
+    (pv : ∀ y : RVar, motive (RExp.x y))
+    (not : ∀ e : RExp, motive e → motive (RExp.not e))
+    (block : ∀ s : List RStmt, ∀ e : RExp, motive e → motive (RExp.block s e))
+    (op : ∀ op' : ROp, ∀ e1 e2 : RExp, motive e1 → motive e2 → motive (RExp.op e1 op' e2))
+    (ife
+      : ∀ e1 e2 e3 : RExp, motive e1 → motive e2 → motive e3 → motive (RExp.ife e1 e2 e3))
+    (loop : ∀ lbl : Label, ∀ e : RExp, motive e → motive (RExp.loop lbl e))
+    (lframe
+      : ∀ lbl : Label,
+        ∀ body e : RExp, motive body → motive e → motive (RExp.lframe lbl body e))
+    (panic : motive RExp.panic)
+    (tuple : ∀ vs : List RExp, (∀ v ∈ vs, motive v) → motive (RExp.tuple vs))
+    (arr : ∀ vs : List RExp, (∀ v ∈ vs, motive v) → motive (RExp.arr vs))
+    (call
+      : ∀ foo : String,
+        ∀ es : List RExp, (∀ e ∈ es, motive e) → motive (RExp.call foo es))
+    (refS : ∀ e : RExp, motive e → motive (RExp.refS e))
+    (refM : ∀ e : RExp, motive e → motive (RExp.refM e))
+    (assign : ∀ e1 e2 : RExp, motive e1 → motive e2 → motive (RExp.assign e1 e2))
+    (index : ∀ e1 e2 : RExp, motive e1 → motive e2 → motive (RExp.index e1 e2))
+    (enumerate : ∀ n : Nat, ∀ e : RExp, motive e → motive (RExp.enumerate e n))
+    (get : ∀ i : CId, motive (RExp.get i))
+    (ret : ∀ e : RExp, motive e → motive (RExp.ret e))
+    (brk : ∀ lbl : Label, ∀ e : RExp, motive e → motive (RExp.brk lbl e))
+    (cont : ∀ lbl : Label, motive (RExp.cont lbl))
+    (tplField : ∀ e : RExp, ∀ n : Nat, motive e → motive (RExp.tplField e n))
+    (mtch : ∀ e : RExp, ∀ arms : List RArm, motive e → motive (RExp.mtch e arms))
+    (e : RExp)
+    : motive e :=
+  match e with
   | .v val => v val
   | .x y => pv y
-  | .not e' => not e' (@induction motive v pv not block op ife loop lframe panic tuple arr call refS refM assign index enumerate get ret brk cont tplField mtch e')
-  | .block s e' => block s e' (@induction motive v pv not block op ife loop lframe panic tuple arr call refS refM assign index enumerate get ret brk cont tplField mtch e')
-  | .refS e' => refS e' (@induction motive v pv not block op ife loop lframe panic tuple arr call refS refM assign index enumerate get ret brk cont tplField mtch e')
-  | .refM e' => refM e' (@induction motive v pv not block op ife loop lframe panic tuple arr call refS refM assign index enumerate get ret brk cont tplField mtch e')
+  | .not e' =>
+      not e'
+        (@induction motive v pv not block op ife loop lframe panic tuple arr call refS
+          refM assign index enumerate get ret brk cont tplField mtch e')
+  | .block s e' =>
+      block s e'
+        (@induction motive v pv not block op ife loop lframe panic tuple arr call refS
+          refM assign index enumerate get ret brk cont tplField mtch e')
+  | .refS e' =>
+      refS e'
+        (@induction motive v pv not block op ife loop lframe panic tuple arr call refS
+          refM assign index enumerate get ret brk cont tplField mtch e')
+  | .refM e' =>
+      refM e'
+        (@induction motive v pv not block op ife loop lframe panic tuple arr call refS
+          refM assign index enumerate get ret brk cont tplField mtch e')
   | .op e1 o e2 =>
       op o e1 e2
-        (@induction motive v pv not block op ife loop lframe panic tuple arr call refS refM assign index enumerate get ret brk cont tplField mtch e1)
-        (@induction motive v pv not block op ife loop lframe panic tuple arr call refS refM assign index enumerate get ret brk cont tplField mtch e2)
+        (@induction motive v pv not block op ife loop lframe panic tuple arr call refS
+          refM assign index enumerate get ret brk cont tplField mtch e1)
+        (@induction motive v pv not block op ife loop lframe panic tuple arr call refS
+          refM assign index enumerate get ret brk cont tplField mtch e2)
   | .ife e1 e2 e3 =>
       ife e1 e2 e3
-        (@induction motive v pv not block op ife loop lframe panic tuple arr call refS refM assign index enumerate get ret brk cont tplField mtch e1)
-        (@induction motive v pv not block op ife loop lframe panic tuple arr call refS refM assign index enumerate get ret brk cont tplField mtch e2)
-        (@induction motive v pv not block op ife loop lframe panic tuple arr call refS refM assign index enumerate get ret brk cont tplField mtch e3)
+        (@induction motive v pv not block op ife loop lframe panic tuple arr call refS
+          refM assign index enumerate get ret brk cont tplField mtch e1)
+        (@induction motive v pv not block op ife loop lframe panic tuple arr call refS
+          refM assign index enumerate get ret brk cont tplField mtch e2)
+        (@induction motive v pv not block op ife loop lframe panic tuple arr call refS
+          refM assign index enumerate get ret brk cont tplField mtch e3)
   | .loop lbl e' =>
-    loop lbl e'
-      (@induction motive v pv not block op ife loop lframe panic tuple arr call refS refM assign index enumerate get ret brk cont tplField mtch e')
+      loop lbl e'
+        (@induction motive v pv not block op ife loop lframe panic tuple arr call refS
+          refM assign index enumerate get ret brk cont tplField mtch e')
   | .lframe lbl body e' =>
-    lframe lbl body e'
-      (@induction motive v pv not block op ife loop lframe panic tuple arr call refS refM assign index enumerate get ret brk cont tplField mtch body)
-      (@induction motive v pv not block op ife loop lframe panic tuple arr call refS refM assign index enumerate get ret brk cont tplField mtch e')
+      lframe lbl body e'
+        (@induction motive v pv not block op ife loop lframe panic tuple arr call refS
+          refM assign index enumerate get ret brk cont tplField mtch body)
+        (@induction motive v pv not block op ife loop lframe panic tuple arr call refS
+          refM assign index enumerate get ret brk cont tplField mtch e')
   | .panic => panic
-  | .tuple vs => tuple vs fun x _ => @induction motive v pv not block op ife loop lframe panic tuple arr call refS refM assign index enumerate get ret brk cont tplField mtch x
-  | .arr vs => arr vs fun x _ => @induction motive v pv not block op ife loop lframe panic tuple arr call refS refM assign index enumerate get ret brk cont tplField mtch x
-  | .call foo es => call foo es fun x _ => @induction motive v pv not block op ife loop lframe panic tuple arr call refS refM assign index enumerate get ret brk cont tplField mtch x
+  | .tuple vs =>
+      tuple vs
+        fun x _ =>
+          @induction motive v pv not block op ife loop lframe panic tuple arr call refS
+            refM assign index enumerate get ret brk cont tplField mtch x
+  | .arr vs =>
+      arr vs
+        fun x _ =>
+          @induction motive v pv not block op ife loop lframe panic tuple arr call refS
+            refM assign index enumerate get ret brk cont tplField mtch x
+  | .call foo es =>
+      call foo es
+        fun x _ =>
+          @induction motive v pv not block op ife loop lframe panic tuple arr call refS
+            refM assign index enumerate get ret brk cont tplField mtch x
   | .assign e1 e2 =>
       assign e1 e2
-        (@induction motive v pv not block op ife loop lframe panic tuple arr call refS refM assign index enumerate get ret brk cont tplField mtch e1)
-        (@induction motive v pv not block op ife loop lframe panic tuple arr call refS refM assign index enumerate get ret brk cont tplField mtch e2)
+        (@induction motive v pv not block op ife loop lframe panic tuple arr call refS
+          refM assign index enumerate get ret brk cont tplField mtch e1)
+        (@induction motive v pv not block op ife loop lframe panic tuple arr call refS
+          refM assign index enumerate get ret brk cont tplField mtch e2)
   | .index e1 e2 =>
       index e1 e2
-        (@induction motive v pv not block op ife loop lframe panic tuple arr call refS refM assign index enumerate get ret brk cont tplField mtch e1)
-        (@induction motive v pv not block op ife loop lframe panic tuple arr call refS refM assign index enumerate get ret brk cont tplField mtch e2)
+        (@induction motive v pv not block op ife loop lframe panic tuple arr call refS
+          refM assign index enumerate get ret brk cont tplField mtch e1)
+        (@induction motive v pv not block op ife loop lframe panic tuple arr call refS
+          refM assign index enumerate get ret brk cont tplField mtch e2)
   | .enumerate e1 n =>
       enumerate n e1
-        (@induction motive v pv not block op ife loop lframe panic tuple arr call refS refM assign index enumerate get ret brk cont tplField mtch e1)
+        (@induction motive v pv not block op ife loop lframe panic tuple arr call refS
+          refM assign index enumerate get ret brk cont tplField mtch e1)
   | .get i => get i
-  | .ret e => ret e (@induction motive v pv not block op ife loop lframe panic tuple arr call refS refM assign index enumerate get ret brk cont tplField mtch e)
-  | .brk lbl e => brk lbl e (@induction motive v pv not block op ife loop lframe panic tuple arr call refS refM assign index enumerate get ret brk cont tplField mtch e)
+  | .ret e =>
+      ret e
+        (@induction motive v pv not block op ife loop lframe panic tuple arr call refS
+          refM assign index enumerate get ret brk cont tplField mtch e)
+  | .brk lbl e =>
+      brk lbl e
+        (@induction motive v pv not block op ife loop lframe panic tuple arr call refS
+          refM assign index enumerate get ret brk cont tplField mtch e)
   | .cont lbl => cont lbl
-  | .tplField e' n => tplField e' n (@induction motive v pv not block op ife loop lframe panic tuple arr call refS refM assign index enumerate get ret brk cont tplField mtch e')
-  | .mtch e' arms => mtch e' arms (@induction motive v pv not block op ife loop lframe panic tuple arr call refS refM assign index enumerate get ret brk cont tplField mtch e')
+  | .tplField e' n =>
+      tplField e' n
+        (@induction motive v pv not block op ife loop lframe panic tuple arr call refS
+          refM assign index enumerate get ret brk cont tplField mtch e')
+  | .mtch e' arms =>
+      mtch e' arms
+        (@induction motive v pv not block op ife loop lframe panic tuple arr call refS
+          refM assign index enumerate get ret brk cont tplField mtch e')
 
 namespace RExp
 
-@[simp] def asValue (e : RExp) : Option Val := match e with
-| .v val => some val
-| _ => none
+@[simp]
+def asValue (e : RExp) : Option Val :=
+  match e with
+  | .v val => some val
+  | _ => none
 
 @[simp] def isValue (e : RExp) : Bool := e.asValue.isSome
 
-@[simp] def isPlaceExp (e : RExp) : Bool := match e with
-| .x _ => true
-| _ => false
+@[simp]
+def isPlaceExp (e : RExp) : Bool :=
+  match e with
+  | .x _ => true
+  | _ => false
 
-@[simp] def isPlace (e : RExp) : Bool := match e with
-| .x _ => true
-| _ => false
+@[simp]
+def isPlace (e : RExp) : Bool :=
+  match e with
+  | .x _ => true
+  | _ => false
 
 /--
   Expressions that may appear on the left of an assignment: places, and tuples/arrays of them.
   `es.attach` gives each recursive call the proof `e ∈ es`, which Lean needs for termination.
 -/
-@[simp] def isAssignExp (e : RExp) : Bool := e.isPlaceExp || match e with
-| .tuple es => es.attach.all fun ⟨e', _⟩ => isAssignExp e'
-| .arr es => es.attach.all fun ⟨e', _⟩ => isAssignExp e'
-| _ => false
+@[simp]
+def isAssignExp (e : RExp) : Bool :=
+  e.isPlaceExp
+  || match e with
+      | .tuple es => es.attach.all fun ⟨e', _⟩ => isAssignExp e'
+      | .arr es => es.attach.all fun ⟨e', _⟩ => isAssignExp e'
+      | _ => false
 
-@[simp] def isAssignVal (e : RExp) : Bool := e.isPlace || match e with
-| .tuple es => es.attach.all fun ⟨e', _⟩ => isAssignVal e'
-| .arr es => es.attach.all fun ⟨e', _⟩ => isAssignVal e'
-| _ => false
+@[simp]
+def isAssignVal (e : RExp) : Bool :=
+  e.isPlace
+  || match e with
+      | .tuple es => es.attach.all fun ⟨e', _⟩ => isAssignVal e'
+      | .arr es => es.attach.all fun ⟨e', _⟩ => isAssignVal e'
+      | _ => false
 
-@[simp] def isBreakValOrContinue : RExp → Bool
-| .cont _ => true
-| .brk _ e => e.isValue
-| _ => false
+@[simp]
+def isBreakValOrContinue : RExp → Bool
+  | .cont _ => true
+  | .brk _ e => e.isValue
+  | _ => false
 
 end RExp
 
 mutual
-def RStmt.normalize : RStmt → RStmt
-| .expr e => .expr e.normalize
-| .decl x e => .decl x e.normalize
+  def RStmt.normalize : RStmt → RStmt
+    | .expr e => .expr e.normalize
+    | .decl x e => .decl x e.normalize
 
-/--
-  Normalizes tuple and array expressions: the elements are normalized first, and if all of them
-  are then values, the expression becomes `RExp.v` of the corresponding tuple/array value.
-  `es.attach` gives each recursive call the proof `e ∈ es`, which is what Lean needs to show
-  `sizeOf e < sizeOf (.tuple es)`.
--/
-def RExp.normalize (e : RExp) : RExp := match e with
-| .tuple es =>
-  let es' := es.attach.map (fun ⟨e, _⟩ => e.normalize)
-  match es'.mapM RExp.asValue with
-  | some vs => .v (.tuple vs)
-  | none => .tuple es'
-| .arr es =>
-  let es' := es.attach.map (fun ⟨e, _⟩ => e.normalize)
-  match es'.mapM RExp.asValue with
-  | some vs => .v (.arr vs)
-  | none => .arr es'
-| .not e' => .not e'.normalize
-| .op e1 o e2 => .op e1.normalize o e2.normalize
-| .ife e1 e2 e3 => .ife e1.normalize e2.normalize e3.normalize
-| .loop lbl body => .loop lbl body.normalize
-| .lframe lbl body e => .lframe lbl body.normalize e.normalize
-| .refS e' => .refS e'.normalize
-| .refM e' => .refM e'.normalize
-| .assign e1 e2 => .assign e1.normalize e2.normalize
-| .panic => .panic
-| .block s e => .block (s.map RStmt.normalize) e.normalize
-| .index e1 e2 => .index e1.normalize e2.normalize
-| .enumerate e1 n => .enumerate e1.normalize n
-| .call foo es =>
-  let es' := es.attach.map (fun ⟨e, _⟩ => e.normalize)
-  .call foo es'
-| .ret e' => .ret e'.normalize
-| .brk lbl e' => .brk lbl e'.normalize
-| .tplField e' n => .tplField e'.normalize n
-| .mtch e arms => .mtch e.normalize arms
-| e => e
+  /--
+    Normalizes tuple and array expressions: the elements are normalized first, and if all of them
+    are then values, the expression becomes `RExp.v` of the corresponding tuple/array value.
+    `es.attach` gives each recursive call the proof `e ∈ es`, which is what Lean needs to show
+    `sizeOf e < sizeOf (.tuple es)`.
+  -/
+  def RExp.normalize (e : RExp) : RExp :=
+    match e with
+    | .tuple es =>
+        let es' := es.attach.map (fun ⟨e, _⟩ => e.normalize)
+        match es'.mapM RExp.asValue with
+        | some vs => .v (.tuple vs)
+        | none => .tuple es'
+    | .arr es =>
+        let es' := es.attach.map (fun ⟨e, _⟩ => e.normalize)
+        match es'.mapM RExp.asValue with
+        | some vs => .v (.arr vs)
+        | none => .arr es'
+    | .not e' => .not e'.normalize
+    | .op e1 o e2 => .op e1.normalize o e2.normalize
+    | .ife e1 e2 e3 => .ife e1.normalize e2.normalize e3.normalize
+    | .loop lbl body => .loop lbl body.normalize
+    | .lframe lbl body e => .lframe lbl body.normalize e.normalize
+    | .refS e' => .refS e'.normalize
+    | .refM e' => .refM e'.normalize
+    | .assign e1 e2 => .assign e1.normalize e2.normalize
+    | .panic => .panic
+    | .block s e => .block (s.map RStmt.normalize) e.normalize
+    | .index e1 e2 => .index e1.normalize e2.normalize
+    | .enumerate e1 n => .enumerate e1.normalize n
+    | .call foo es =>
+        let es' := es.attach.map (fun ⟨e, _⟩ => e.normalize)
+        .call foo es'
+    | .ret e' => .ret e'.normalize
+    | .brk lbl e' => .brk lbl e'.normalize
+    | .tplField e' n => .tplField e'.normalize n
+    | .mtch e arms => .mtch e.normalize arms
+    | e => e
 end
 
 @[simp] def RExp.isNormalized (e : RExp) : Bool := e.normalize = e
 
 mutual
-def RArm.rename : RArm → RVar → RVar → RArm
-| ⟨pat, body⟩,x,y => ⟨pat, body.rename x y⟩
+  def RArm.rename : RArm → RVar → RVar → RArm
+    | ⟨pat, body⟩,x,y => ⟨pat, body.rename x y⟩
 
-def RStmt.rename : RStmt → RVar → RVar → RStmt
-| .decl x e, y, z => if x == y then .decl z (e.rename y z) else .decl x (e.rename y z)
-| .expr e, y, z => .expr (e.rename y z)
+  def RStmt.rename : RStmt → RVar → RVar → RStmt
+    | .decl x e, y, z => if x == y then .decl z (e.rename y z) else .decl x (e.rename y z)
+    | .expr e, y, z => .expr (e.rename y z)
 
-def RExp.rename : RExp → RVar → RVar → RExp
-| .v vl,_,_ => .v vl
-| .x pv, x, y => if pv == x then .x y else .x pv
-| .not e1, x, y => .not (RExp.rename e1 x y)
-| .op e1 o e2, x, y => .op (e1.rename x y) o (e2.rename x y)
-| .ife e1 e2 e3, x, y => .ife (e1.rename x y) (e2.rename x y) (e3.rename x y)
-| .loop lbl body, x, y => .loop lbl (body.rename x y)
-| .lframe lbl body e, x, y => .lframe lbl (body.rename x y) (e.rename x y)
-| .refS e1, x, y => .refS (e1.rename x y)
-| .refM e1, x, y => .refM (e1.rename x y)
-| .assign e1 e2, x, y => .assign (e1.rename x y) (e2.rename x y)
-| .panic,_,_ => .panic
-| .tuple es, x, y =>
-  let es' := es.attach.map (fun ⟨e, _⟩ => e.rename x y)
-  .tuple es'
-| .arr es, x, y =>
-  let es' := es.attach.map (fun ⟨e, _⟩ => e.rename x y)
-  .arr es'
-| .block s e2, x, y => .block (s.map (RStmt.rename · x y)) (e2.rename x y)
-| .index e1 e2, x, y => .index (e1.rename x y) (e2.rename x y)
-| .enumerate e' n, x, y => .enumerate (e'.rename x y) n
-| .call foo es, x, y => .call foo (es.attach.map (fun ⟨e, _⟩ => e.rename x y))
-| .get i,_,_ => .get i
-| .ret e1, x, y => .ret (e1.rename x y)
-| .brk lbl e, x, y => .brk lbl (e.rename x y)
-| .cont lbl,_,_ => .cont lbl
-| .tplField e n, x, y => .tplField (e.rename x y) n
-| .mtch e arms, x, y => .mtch (e.rename x y) (arms.map (RArm.rename · x y))
+  def RExp.rename : RExp → RVar → RVar → RExp
+    | .v vl,_,_ => .v vl
+    | .x pv, x, y => if pv == x then .x y else .x pv
+    | .not e1, x, y => .not (RExp.rename e1 x y)
+    | .op e1 o e2, x, y => .op (e1.rename x y) o (e2.rename x y)
+    | .ife e1 e2 e3, x, y => .ife (e1.rename x y) (e2.rename x y) (e3.rename x y)
+    | .loop lbl body, x, y => .loop lbl (body.rename x y)
+    | .lframe lbl body e, x, y => .lframe lbl (body.rename x y) (e.rename x y)
+    | .refS e1, x, y => .refS (e1.rename x y)
+    | .refM e1, x, y => .refM (e1.rename x y)
+    | .assign e1 e2, x, y => .assign (e1.rename x y) (e2.rename x y)
+    | .panic,_,_ => .panic
+    | .tuple es, x, y =>
+        let es' := es.attach.map (fun ⟨e, _⟩ => e.rename x y)
+        .tuple es'
+    | .arr es, x, y =>
+        let es' := es.attach.map (fun ⟨e, _⟩ => e.rename x y)
+        .arr es'
+    | .block s e2, x, y => .block (s.map (RStmt.rename · x y)) (e2.rename x y)
+    | .index e1 e2, x, y => .index (e1.rename x y) (e2.rename x y)
+    | .enumerate e' n, x, y => .enumerate (e'.rename x y) n
+    | .call foo es, x, y => .call foo (es.attach.map (fun ⟨e, _⟩ => e.rename x y))
+    | .get i,_,_ => .get i
+    | .ret e1, x, y => .ret (e1.rename x y)
+    | .brk lbl e, x, y => .brk lbl (e.rename x y)
+    | .cont lbl,_,_ => .cont lbl
+    | .tplField e n, x, y => .tplField (e.rename x y) n
+    | .mtch e arms, x, y => .mtch (e.rename x y) (arms.map (RArm.rename · x y))
 end
 
-@[simp] def RExp.renameAll (e : RExp) (xs : List (LVar × LVar)) : RExp :=
+@[simp]
+def RExp.renameAll (e : RExp) (xs : List (LVar × LVar)) : RExp :=
   xs.foldl (fun e' xy => e'.rename xy.1 xy.2) e
 
-@[simp] def RStmt.exprs : RStmt → List RExp
-| .decl _ e => [e]
-| .expr e => [e]
+@[simp]
+def RStmt.exprs : RStmt → List RExp
+  | .decl _ e => [e]
+  | .expr e => [e]
 
 mutual
-@[simp] def RArm.wf : RArm → Bool
-| ⟨_, body⟩ => body.wf
+  @[simp]
+  def RArm.wf : RArm → Bool
+    | ⟨_, body⟩ => body.wf
 
-/-- A statement is well-formed if its expression is. -/
-@[simp] def RStmt.wf : RStmt → Bool
-| .decl _ e => e.wf
-| .expr e => e.wf
+  /-- A statement is well-formed if its expression is. -/
+  @[simp]
+  def RStmt.wf : RStmt → Bool
+    | .decl _ e => e.wf
+    | .expr e => e.wf
 
-/--
-  Well-formedness of expressions: assignments only assign to assignable expressions,
-  references are only taken of places, and all subexpressions are well-formed.
--/
-@[simp] def RExp.wf : RExp → Bool
-| .v _ => true
-| .x _ => true
-| .not e1 => e1.wf
-| .op e1 _ e2 => e1.wf ∧ e2.wf
-| .ife e1 e2 e3 => e1.wf ∧ e2.wf ∧ e3.wf
-| .assign e1 e2 => e1.isAssignExp ∧ e1.wf ∧ e2.wf
-| .arr es => es.attach.all (fun ⟨e, _⟩ => e.wf)
-| .tuple es => es.attach.all (fun ⟨e, _⟩ => e.wf)
-| .refS e => e.isPlaceExp ∧ e.wf
-| .refM e => e.isPlaceExp ∧ e.wf
-| .panic => true
-| .loop _ e => e.wf
-| .lframe _ body e => body.wf ∧ e.wf
-| .block s e => s.attach.all (fun ⟨st, _⟩ => st.wf) ∧ e.wf
-| .index e1 e2 => e1.wf ∧ e2.wf
-| .enumerate e' _ => e'.wf
-| .call _ es => es.attach.all (fun ⟨e, _⟩ => e.wf)
-| .get _ => true
-| .ret e => e.wf
-| .brk _ e => e.wf
-| .cont _ => true
-| .tplField e _ => e.wf
-| .mtch e arms => e.wf ∧ arms.attach.all (fun ⟨a, _⟩ => a.wf)
+  /--
+    Well-formedness of expressions: assignments only assign to assignable expressions,
+    references are only taken of places, and all subexpressions are well-formed.
+  -/
+  @[simp]
+  def RExp.wf : RExp → Bool
+    | .v _ => true
+    | .x _ => true
+    | .not e1 => e1.wf
+    | .op e1 _ e2 => e1.wf ∧ e2.wf
+    | .ife e1 e2 e3 => e1.wf ∧ e2.wf ∧ e3.wf
+    | .assign e1 e2 => e1.isAssignExp ∧ e1.wf ∧ e2.wf
+    | .arr es => es.attach.all (fun ⟨e, _⟩ => e.wf)
+    | .tuple es => es.attach.all (fun ⟨e, _⟩ => e.wf)
+    | .refS e => e.isPlaceExp ∧ e.wf
+    | .refM e => e.isPlaceExp ∧ e.wf
+    | .panic => true
+    | .loop _ e => e.wf
+    | .lframe _ body e => body.wf ∧ e.wf
+    | .block s e => s.attach.all (fun ⟨st, _⟩ => st.wf) ∧ e.wf
+    | .index e1 e2 => e1.wf ∧ e2.wf
+    | .enumerate e' _ => e'.wf
+    | .call _ es => es.attach.all (fun ⟨e, _⟩ => e.wf)
+    | .get _ => true
+    | .ret e => e.wf
+    | .brk _ e => e.wf
+    | .cont _ => true
+    | .tplField e _ => e.wf
+    | .mtch e arms => e.wf ∧ arms.attach.all (fun ⟨a, _⟩ => a.wf)
 end
 
 /--
@@ -443,76 +551,89 @@ end
 structure RFunc where
   func ::
   iden : String
-  par  : List RVar
-  exp  : RExp
+  par : List RVar
+  exp : RExp
 
 -- Program definition
 structure RProg where
   prog ::
-  foo  : List RFunc
+  foo : List RFunc
   main : RFunc
 
 mutual
-@[simp] def RArm.getLoops : RArm → List RExp
-| ⟨_, body⟩ => body.getLoops
+  @[simp]
+  def RArm.getLoops : RArm → List RExp
+    | ⟨_, body⟩ => body.getLoops
 
-@[simp] def RStmt.getLoops : RStmt → List RExp
-| .decl _ e => e.getLoops
-| .expr e => e.getLoops
+  @[simp]
+  def RStmt.getLoops : RStmt → List RExp
+    | .decl _ e => e.getLoops
+    | .expr e => e.getLoops
 
-@[simp] def RExp.getLoops : RExp → List RExp
-| .v _ => []
-| .x _ => []
-| .get _ => []
-| .not e => e.getLoops
-| .op e1 _ e2 => e1.getLoops ++ e2.getLoops
-| .ife e1 e2 e3 => e1.getLoops ++ e2.getLoops ++ e3.getLoops
-| .block s e => s.attach.flatMap (fun ⟨x,_⟩ => x.getLoops) ++ e.getLoops
-| .refS e => e.getLoops
-| .refM e => e.getLoops
-| .panic => []
-| .index e1 e2 => e1.getLoops ++ e2.getLoops
-| .enumerate e _ => e.getLoops
-| .tuple es => es.attach.flatMap (fun ⟨x,_⟩ => x.getLoops)
-| .arr es => es.attach.flatMap (fun ⟨x,_⟩ => x.getLoops)
-| .assign e1 e2 => e1.getLoops ++ e2.getLoops
-| .loop lbl e => [.loop lbl e] ++ e.getLoops
-| .lframe _ _ e => e.getLoops
-| .call _ es => es.attach.flatMap (fun ⟨x,_⟩ => x.getLoops)
-| .ret e => e.getLoops
-| .brk _ e => e.getLoops
-| .cont _ => []
-| .tplField e _ => e.getLoops
-| .mtch e arms => e.getLoops ++ arms.flatMap RArm.getLoops
+  @[simp]
+  def RExp.getLoops : RExp → List RExp
+    | .v _ => []
+    | .x _ => []
+    | .get _ => []
+    | .not e => e.getLoops
+    | .op e1 _ e2 => e1.getLoops ++ e2.getLoops
+    | .ife e1 e2 e3 => e1.getLoops ++ e2.getLoops ++ e3.getLoops
+    | .block s e => s.attach.flatMap (fun ⟨x,_⟩ => x.getLoops) ++ e.getLoops
+    | .refS e => e.getLoops
+    | .refM e => e.getLoops
+    | .panic => []
+    | .index e1 e2 => e1.getLoops ++ e2.getLoops
+    | .enumerate e _ => e.getLoops
+    | .tuple es => es.attach.flatMap (fun ⟨x,_⟩ => x.getLoops)
+    | .arr es => es.attach.flatMap (fun ⟨x,_⟩ => x.getLoops)
+    | .assign e1 e2 => e1.getLoops ++ e2.getLoops
+    | .loop lbl e => [.loop lbl e] ++ e.getLoops
+    | .lframe _ _ e => e.getLoops
+    | .call _ es => es.attach.flatMap (fun ⟨x,_⟩ => x.getLoops)
+    | .ret e => e.getLoops
+    | .brk _ e => e.getLoops
+    | .cont _ => []
+    | .tplField e _ => e.getLoops
+    | .mtch e arms => e.getLoops ++ arms.flatMap RArm.getLoops
 end
 
-@[simp] def getLoopFromList (es : List RExp) (lbl : Label) : Option RExp :=
-  es.find? (fun x => match x with
-    | .loop lbl' _ => lbl == lbl'
-    | _ => false)
+@[simp]
+def getLoopFromList (es : List RExp) (lbl : Label) : Option RExp :=
+  es.find?
+    (fun x =>
+      match x with
+      | .loop lbl' _ => lbl == lbl'
+      | _ => false)
 
-@[simp] def getLabels (es : List RExp) : List Label :=
+@[simp]
+def getLabels (es : List RExp) : List Label :=
   es.filterMap
-    (fun x => match x with
-    | .loop lbl _ => some lbl
-    | _ => none)
+    (fun x =>
+      match x with
+      | .loop lbl _ => some lbl
+      | _ => none)
 
-@[simp] def List.noDups {α} [BEq α] : List α → Bool
-| [] => true
-| h :: t => ¬t.contains h ∧ t.noDups
+@[simp]
+def List.noDups {α} [BEq α] : List α → Bool
+  | [] => true
+  | h :: t => ¬t.contains h ∧ t.noDups
 
 @[simp] def RFunc.getLoops (foo : RFunc) : List RExp := foo.exp.getLoops
 
-@[simp] def RProg.getLoops (P : RProg) : List RExp :=
+@[simp]
+def RProg.getLoops (P : RProg) : List RExp :=
   P.foo.attach.flatMap (fun ⟨x,_⟩ => x.getLoops) ++ P.main.getLoops
 
-@[simp] def RProg.getLoop (P : RProg) (lbl : Label) : Option RExp :=
+@[simp]
+def RProg.getLoop (P : RProg) (lbl : Label) : Option RExp :=
   getLoopFromList P.getLoops lbl
 
-@[simp] def RProg.lookup (P : RProg) (name : String) : Option RFunc :=
+@[simp]
+def RProg.lookup (P : RProg) (name : String) : Option RFunc :=
   P.foo.find? (fun x => x.iden == name)
 
-@[simp] def RProg.wf (P : RProg) : Prop :=
+@[simp]
+def RProg.wf (P : RProg) : Prop :=
   -- TODO: expand
   (getLabels P.getLoops).noDups
   ∧ (P.foo.map RFunc.iden).noDups
