@@ -431,6 +431,22 @@ def isBreakValOrContinue : RExp → Bool
   | .brk _ e => e.isValue
   | _ => false
 
+/--
+  Expressions that leave the block around them: `break` and `return` with a value, `continue`, and
+  `panic!()`.
+-/
+@[simp]
+def leavesBlock : RExp → Bool
+  | .cont _ | .panic => true
+  | .brk _ e | .ret e => e.isValue
+  | _ => false
+
+/-- The expression that is evaluated first in the block `{ s e }`. -/
+@[simp]
+def blockHead : List RStmt → RExp → RExp
+  | [], e => e
+  | .decl _ e' :: _, _ | .expr e' :: _, _ => e'
+
 end RExp
 
 mutual

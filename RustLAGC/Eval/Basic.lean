@@ -91,19 +91,29 @@ def nextExp (e : RExp) (stop : RExp → Bool) : RExp × HoleExp :=
         (.block [] e' xs, id)
       else
         let (e'', he) := nextExp e' RExp.isValue
-        (e'', (.block [] · xs) ∘ he)
+        -- a jump out of the block or a panic removes the innermost block around it
+        if e''.leavesBlock then
+          (.block [] e' xs, id)
+        else
+          (e'', (.block [] · xs) ∘ he)
   | .block ((.decl x e) :: s) e' xs =>
       if e.isValue then
         (.block ((.decl x e) :: s) e' xs, id)
       else
         let (e'', he) := nextExp e RExp.isValue
-        (e'', fun y => .block ((.decl x (he y)) :: s) e' xs)
+        if e''.leavesBlock then
+          (.block ((.decl x e) :: s) e' xs, id)
+        else
+          (e'', fun y => .block ((.decl x (he y)) :: s) e' xs)
   | .block ((.expr e1) :: s) e2 xs =>
       if e1.isValue then
         (.block ((.expr e1) :: s) e2 xs, id)
       else
         let (e'', he) := nextExp e1 RExp.isValue
-        (e'', fun x => .block ((.expr (he x)) :: s) e2 xs)
+        if e''.leavesBlock then
+          (.block ((.expr e1) :: s) e2 xs, id)
+        else
+          (e'', fun x => .block ((.expr (he x)) :: s) e2 xs)
   | .ife e1 e2 e3 =>
       if e1.isValue then
         (.ife e1 e2 e3, id)
@@ -294,10 +304,15 @@ def Used.none : Used := ⟨fun _ => false, fun _ => false⟩
   The new names must not occur in the state or be `used` (see `Used`), and must not be bound again in the
   scope of the renaming, which is the body of the arm. Declarations elsewhere do not matter: they are
   renamed to names that are not in the state when they are evaluated.
+
+  The body becomes a block with the variables of the pattern as its scope, so that rule (40) drops them.
 -/
 def matchArm (σ : SymState) (vl : Val) (pat : RPat) (e : RExp) (used : Used := .none)
     : Set ContTr :=
-  {([.state σ, .state σ'], ⟨e.renameAll (pat.vars.zip Xs)⟩) |
+  {(
+    [.state σ, .state σ'],
+    ⟨.block [] (e.renameAll (pat.vars.zip Xs)) (pat.renameAll (pat.vars.zip Xs)).vars⟩
+  ) |
     (Xs : List LVar) (σ' : SymState) (_ : Xs.length = pat.vars.length)
     (_ : ∀ X ∈ Xs, X ∉ σ.dom ∧ X ∉ pat.vars ∧ X ∉ e.declVars ∧ used.var X = false)
     (_ : Xs.Nodup)
@@ -320,7 +335,7 @@ def evalBase (σ : SymState) (e : RExp) (used : Used := .none) : Set ContTr :=
   | .not (.v (.b true)) => {(singleton σ, ⟨.v (.b false)⟩)}
   | .not (.v (.b false)) => {(singleton σ, ⟨.v (.b true)⟩)}
   | .not (.v _) => panic! "only boolean values are allowed"
-  -- (40), but it does not drop the variables `xs` from the state yet
+  -- (40)
   | .block [] (.v vl) xs => {([.state σ, .state (σ.removeAll xs)], ⟨.v vl⟩)}
   -- (37, 38) combined. The declaration does not bind the variables in `xs`, so they are not renamed. In
   -- the paper, the renaming also covers them. This makes no difference, because their names were fresh
@@ -334,6 +349,15 @@ def evalBase (σ : SymState) (e : RExp) (used : Used := .none) : Set ContTr :=
       }
   -- (39)
   | .block (.expr (.v _) :: s) e2 xs => {(singleton σ, ⟨.block s e2 xs⟩)}
+  -- a jump out of the block or a panic is evaluated next: the block is removed and its variables are
+  -- dropped, as in (40). The paper keeps the block in (43) and (44), and has no such rule for `return`
+  -- and `panic!()`, so the variables would stay in the state.
+  | .block s e xs =>
+      let e' := (nextExp (RExp.blockHead s e) RExp.isValue).1
+      if e'.leavesBlock then
+        {([.state σ, .state (σ.removeAll xs)], ⟨e'⟩)}
+      else
+        panic! "unreachable"
   -- (14)
   | .refS (.x y) =>
       {(singleton σ, ⟨.v (.refS (Place.pV y) b)⟩) |
@@ -383,7 +407,8 @@ def evalBase (σ : SymState) (e : RExp) (used : Used := .none) : Set ContTr :=
   | .lframe lbl body (.v _) => {(singleton σ, ⟨.loop lbl body⟩)}
   | .lframe lbl body e =>
       match (nextExp e RExp.isValue).1 with
-      -- (43), generalized: the break may be anywhere in evaluation position; the hole is discarded
+      -- (43), generalized: the break may be anywhere in evaluation position; the hole is discarded. All
+      -- blocks between the frame and the break have already been removed
       | .brk lbl' (.v vl) =>
           if lbl == lbl' then
             {(singleton σ, ⟨.v vl⟩)}
@@ -412,9 +437,9 @@ def evalBase (σ : SymState) (e : RExp) (used : Used := .none) : Set ContTr :=
       match es.mapM RExp.asValue with
       | some vs => {([.event σ (EventMarker.invEv foo i vs) σ], ⟨.get i⟩) | (i : CId)}
       | none => panic! "unreachable"
-  -- (36)
+  -- (36), with a block that drops `X` once its value has been read
   | .get i =>
-      {(SymTrace.compREvX σ i X, ⟨.x X⟩) |
+      {(SymTrace.compREvX σ i X, ⟨.block [] (.x X) [X]⟩) |
         (X : LVar) (_ : X ∉ σ.dom ∧ used.var X = false)
       }
   -- (35)
@@ -468,9 +493,14 @@ termination_by sizeOf e
 /--
   Rule (34). As for `matchArm`, the new names must not be bound in the scope of the renaming, the body
   of the function. They must also differ from all parameters, which are renamed one after the other.
+
+  The body becomes a block with the parameters as its scope, so that they are dropped at the end.
 -/
 def evalFn (σ : SymState) (foo : RFunc) (used : Used := .none) : Set ContTr :=
-  {(SymTrace.invREvX σ foo.iden i Xs, ⟨foo.exp.renameAll (foo.par.zip Xs)⟩) |
+  {(
+    SymTrace.invREvX σ foo.iden i Xs,
+    ⟨.block [] (foo.exp.renameAll (foo.par.zip Xs)) Xs⟩
+  ) |
     (i : CId) (Xs : List LVar) (_ : Xs.length == foo.par.length)
     (_ : Xs.all (¬σ.dom.contains ·))
     (_ : Xs.Nodup)
@@ -652,7 +682,7 @@ example
     : evalFn σ1 fnFac
       = {(
           [.event σ1 (EventMarker.invREvX "fac" i [X]) (σ1.updateVar X SVal.sym)],
-          ⟨fnFac.exp.rename "n" X⟩
+          ⟨.block [] (fnFac.exp.rename "n" X) [X]⟩
         ) |
           (i : CId) (X : LVar) (_ : ¬σ1.dom.contains X) (_ : X ∉ ["n", "left", "right"])
         } := by
@@ -749,49 +779,77 @@ example
       = {(singleton (σ6.updateVar "n" (.val (.z 0))), ⟨.v (.b true)⟩)} := by
   rw [eval]; simp [nextExp, evalBase]
 
--- A break as the final expression of a block, as in line 9 of Listing 1
+-- A break as the final expression of a block, as in line 9 of Listing 1: it first leaves the block
 example
     : eval σ6 (.lframe "l" loopBody (.block [] (.brk "l" (.v (.b true)))))
-      = {(singleton σ6, ⟨.v (.b true)⟩)} := by
+      = {(
+          [.state σ6, .state (σ6.removeAll [])],
+          ⟨.lframe "l" loopBody (.brk "l" (.v (.b true)))⟩
+        )} := by
+  rw [eval]; simp [nextExp]
   rw [eval]; simp [nextExp, evalBase]
 
--- `if` branch in statement position after its condition has been evaluated (Example 3.8)
+-- `if` branch in statement position after its condition has been evaluated (Example 3.8): the innermost
+-- block is removed first
 example (e : RExp)
     : eval σ6
         (.lframe "l" loopBody (.block [.expr (.block [] (.brk "l" (.v (.b true))))] e))
-      = {(singleton σ6, ⟨.v (.b true)⟩)} := by
+      = {(
+          [.state σ6, .state (σ6.removeAll [])],
+          ⟨.lframe "l" loopBody (.block [.expr (.brk "l" (.v (.b true)))] e)⟩
+        )} := by
+  rw [eval]; simp [nextExp]
   rw [eval]; simp [nextExp, evalBase]
 
--- `let x = break 'l 1; e`
+-- `{n ≬ let x = break 'l 1; e}` drops `n`
 example (e : RExp)
-    : eval σ6 (.lframe "l" loopBody (.block [.decl "x" (.brk "l" (.v (.z 1)))] e))
-      = {(singleton σ6, ⟨.v (.z 1)⟩)} := by
+    : eval σ6 (.lframe "l" loopBody (.block [.decl "x" (.brk "l" (.v (.z 1)))] e ["n"]))
+      = {(
+          [.state σ6, .state .empty],
+          ⟨.lframe "l" loopBody (.brk "l" (.v (.z 1)))⟩
+        )} := by
+  rw [eval]; simp [nextExp]
   rw [eval]; simp [nextExp, evalBase]
 
--- `1 + { continue 'l }`
+-- `1 + continue 'l`
 example (b : RExp)
-    : eval σ6 (.lframe "l" b (.op (.v (.z 1)) .add (.block [] (.cont "l"))))
+    : eval σ6 (.lframe "l" b (.op (.v (.z 1)) .add (.cont "l")))
       = {(singleton σ6, ⟨.loop "l" b⟩)} := by
   rw [eval]; simp [nextExp, evalBase]
 
--- a jump to an outer loop only leaves the inner frame; the outer frame resolves it in the next step
+-- a jump to an outer loop only leaves the inner frame; the outer frame resolves it later
 example (e b1 b2 : RExp)
-    : eval σ6
-        (.lframe "l1" b1
-          (.block [.decl "x" (.lframe "l2" b2 (.block [] (.cont "l1")))] e))
+    : eval σ6 (.lframe "l1" b1 (.block [.decl "x" (.lframe "l2" b2 (.cont "l1"))] e))
       = {(singleton σ6, ⟨.lframe "l1" b1 (.block [.decl "x" (.cont "l1")] e)⟩)} := by
   rw [eval]; simp [nextExp]
   rw [eval]; simp [nextExp, evalBase]
 
 example (e b1 b2 : RExp)
     : eval σ6
-        (.lframe "l1" b1
-          (.block [.decl "x" (.lframe "l2" b2 (.block [] (.brk "l1" (.v (.z 1)))))] e))
+        (.lframe "l1" b1 (.block [.decl "x" (.lframe "l2" b2 (.brk "l1" (.v (.z 1))))] e))
       = {(
           singleton σ6,
           ⟨.lframe "l1" b1 (.block [.decl "x" (.brk "l1" (.v (.z 1)))] e)⟩
         )} := by
   rw [eval]; simp [nextExp]
+  rw [eval]; simp [nextExp, evalBase]
+
+-- `{n ≬ return n}` still needs `n`; only `{n ≬ return 1}` drops it
+example
+    : eval σ6 (.block [] (.ret (.x "n")) ["n"])
+      = {(singleton σ6, ⟨.block [] (.ret (.v (.z 1))) ["n"]⟩)} := by
+  rw [eval]; simp [nextExp]
+  rw [eval]; simp [nextExp, evalBase]
+
+example
+    : eval σ6 (.block [] (.ret (.v (.z 1))) ["n"])
+      = {([.state σ6, .state .empty], ⟨.ret (.v (.z 1))⟩)} := by
+  rw [eval]; simp [nextExp, evalBase]
+
+-- a panic in `{n ≬ 1 + panic!(); e}` drops `n` as well
+example (e : RExp)
+    : eval σ6 (.block [.expr (.op (.v (.z 1)) .add .panic)] e ["n"])
+      = {([.state σ6, .state .empty], ⟨.panic⟩)} := by
   rw [eval]; simp [nextExp, evalBase]
 
 -- `{ let i = 0; 'l: loop { i = i + 1 } }`: the loop restarts with the renamed variable `j`
@@ -819,14 +877,15 @@ example (σ : SymState) (vl : Val)
   rw [eval]; simp [nextExp]
   rw [eval]; simp [nextExp, evalBase]
 
--- The variable of a pattern gets a fresh name, which must not be bound again in the arm
+-- The variable of a pattern gets a fresh name, which must not be bound again in the arm. The arm becomes
+-- a block that drops it
 example (σ : SymState)
     : eval σ
         (.mtch (.v (.z 5))
           [⟨.pv "y", .block [.decl "z" (.x "y")] (.op (.x "y") .add (.x "z"))⟩])
       = {(
           [.state σ, .state (σ.insert Y (.val (.z 5)))],
-          ⟨.block [.decl "z" (.x Y)] (.op (.x Y) .add (.x "z"))⟩
+          ⟨.block [] (.block [.decl "z" (.x Y)] (.op (.x Y) .add (.x "z"))) [Y]⟩
         ) |
           (Y : LVar) (_ : Y ∉ σ.dom) (_ : Y ≠ "y") (_ : Y ≠ "z")
         } := by

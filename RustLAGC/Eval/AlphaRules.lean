@@ -165,7 +165,8 @@ theorem patMatch_noVars (p : RPat) (hp : p.vars = []) {σ τ : SymState} {v : Va
 theorem patMatch_oneVar (p : RPat) (hp : p.altsAgree) {x X : LVar}
     (hv : ∀ y ∈ p.vars, y = x) (hne : p.vars ≠ []) (l : List (LVar × LVar))
     (hl : ∀ q ∈ l, q.1 = x) (hX : X ≠ x) (σ : SymState) (v : Val)
-    : patMatch (p.renameAll ((x, X) :: l)) σ v = some (σ.insert X (.val v)) := by
+    : patMatch (p.renameAll ((x, X) :: l)) σ v = some (σ.insert X (.val v))
+      ∧ (p.renameAll ((x, X) :: l)).vars = p.vars.map fun _ => X := by
   have h1
       : ∀ (p : RPat) (l : List (LVar × LVar)),
           (∀ q ∈ l, q.1 = x) → x ∉ p.vars → p.renameAll l = p := by
@@ -188,6 +189,16 @@ theorem patMatch_oneVar (p : RPat) (hp : p.altsAgree) {x X : LVar}
     split <;> simp_all <;> grind
   rw [h2]
   clear h2 h1 hl
+  constructor
+  swap
+  · clear * - hv
+    induction p with
+    | wild | v => rfl
+    | pv y => simp [hv y (by simp)]
+    | or p1 p2 ih1 ih2 =>
+        simp only [RPat.vars, List.mem_append] at hv
+        simp only [RPat.rename, RPat.vars, List.map_append,
+          ih1 fun y hy => hv y (.inl hy), ih2 fun y hy => hv y (.inr hy)]
   induction p with
   | wild | v => simp at hne
   | pv y => obtain rfl := hv y (by simp); simp [-SymState.insert]
@@ -290,7 +301,7 @@ theorem matchArm_rel (hA : Inj A) (hB : Inj B) (hσ : StRel A B σ σ')
         at hm' ⊢
       obtain rfl := patMatch_noVars pat hp hm'
       refine .update hA (fun _ _ h => h) hσ (fun _ _ h => .inl h) id id
-        (h.mono ?_ (fun _ _ h => h) fun _ _ h _ _ => h)
+        (.block (by simp) (h.mono ?_ (fun _ _ h => h) fun _ _ h _ _ => h))
       rw [hp]; unfold updSame; simp
   · have hne : pat.vars ≠ [] := by simp [hp]
     have hall : ∀ y ∈ pat.vars, y = x := by simp [hp]; exact hx
@@ -311,7 +322,7 @@ theorem matchArm_rel (hA : Inj A) (hB : Inj B) (hσ : StRel A B σ σ')
         exact ⟨this.1.1.1, this.1.1.2, this.1.2, Bool.eq_false_iff.mpr (this.2 ∘ hL X)⟩
       · have : Y ≠ x := by rintro rfl; have := hY Y (by simp); simp [hp] at this
         conv_lhs => rw [show pat.vars.zip (Y :: Ys') = (x, Y) :: xs.zip Ys' by rw [hp]; rfl]
-        exact patMatch_oneVar pat ha hall hne _ (hz _) this σ' w
+        exact (patMatch_oneVar pat ha hall hne _ (hz _) this σ' w).1
     · rintro _ ⟨Xs', τ', hlen', hfr', hnd', hm', rfl⟩
       obtain ⟨X, Xs, rfl⟩ := cons Xs hlen
       obtain ⟨Y, Ys, rfl⟩ := cons Xs' hlen'
@@ -321,16 +332,24 @@ theorem matchArm_rel (hA : Inj A) (hB : Inj B) (hσ : StRel A B σ σ')
       have hYx : Y ≠ x := by rintro rfl; exact hY.2.1 (by simp [hp])
       have e1 : pat.vars.zip (X :: Xs) = (x, X) :: xs.zip Xs := by rw [hp]; rfl
       have e2 : pat.vars.zip (Y :: Ys) = (x, Y) :: xs.zip Ys := by rw [hp]; rfl
-      rw [e1, patMatch_oneVar pat ha hall hne _ (hz _) hXx] at hm
-      rw [e2, patMatch_oneVar pat ha hall hne _ (hz _) hYx] at hm'
+      have e3 := (patMatch_oneVar pat ha hall hne _ (hz Xs) hXx σ v).2
+      have e4 := (patMatch_oneVar pat ha hall hne _ (hz Ys) hYx σ' w).2
+      rw [e1, (patMatch_oneVar pat ha hall hne _ (hz _) hXx _ _).1] at hm
+      rw [e2, (patMatch_oneVar pat ha hall hne _ (hz _) hYx _ _).1] at hm'
       cases hm; cases hm'
       have hup := upd_of_fresh (R := A) (hl₀ hX.2.2.2) (hr₀ hY.2.2.2)
-      refine .update (hA.upd X Y) hup (hσ.insert_fresh (hl₀ hX.2.2.2) (hr₀ hY.2.2.2) hv) upd_dom
-        (SymState.insert_isConcrete X v) (SymState.insert_isConcrete Y w) ?_
+      refine .update (hA.upd X Y) hup (hσ.insert_fresh (hl₀ hX.2.2.2) (hr₀ hY.2.2.2) hv)
+        upd_dom (SymState.insert_isConcrete X v) (SymState.insert_isConcrete Y w) ?_
       have h' := h.mono (fun _ _ h => h) (C' := C) (fun _ _ h => h)
         (V' := ValRel (upd A X Y) B) fun _ _ h _ _ => h.mono hup fun _ _ h _ _ => h
       have snd : ∀ Zs : List LVar, Zs.length = pat.vars.length →
           (pat.vars.zip Zs).map Prod.snd = Zs := fun Zs h => List.map_snd_zip (by omega)
+      refine .block ?_ ?_
+      · rw [e1, e2, e3, e4]
+        generalize pat.vars = l
+        induction l with
+        | nil => exact .nil
+        | cons _ _ ih => exact .cons (.inl ⟨rfl, rfl⟩) ih
       refine h'.renameAll_both ?_ ?_ ?_ (by rwa [snd _ hlen]) (by rwa [snd _ hlen'])
       · intro u v huv
         rw [e1, e2, renVar_const _ (hz _) hXx, renVar_const _ (hz _) hYx]
@@ -401,6 +420,37 @@ theorem evalBase_lframe {l : Label} {body e : RExp} (h : e.isValue = false)
         | _ => ∅ := by
   cases e <;> first | rfl | simp at h
 
+/-- The rule for jumps out of a block and panics. -/
+theorem evalBase_block {s : List RStmt} {e : RExp} {xs : List RVar}
+    (h : (RExp.blockHead s e).isValue = false)
+    : evalBase σ (.block s e xs) used
+      = if (nextExp (RExp.blockHead s e) RExp.isValue).1.leavesBlock then
+          {(
+            [.state σ, .state (σ.removeAll xs)],
+            ⟨(nextExp (RExp.blockHead s e) RExp.isValue).1⟩
+          )}
+        else
+          ∅ := by
+  rcases s with _ | ⟨a | ⟨_, a⟩, s⟩
+  · cases e <;> first | rfl | simp at h
+  all_goals
+    cases a <;> first | rfl | simp at h
+
+theorem evalBase_block_rel (hA : Inj A) (hσ : StRel A B σ σ') {s s' : List RStmt}
+    {e e' : RExp} {xs xs' : List RVar} (hx : List.Forall₂ A xs xs')
+    (h : ERel A B C (RExp.blockHead s e) (RExp.blockHead s' e'))
+    (hv : (RExp.blockHead s e).isValue = false)
+    : SetRel A B C σ σ' used used' (evalBase σ (.block s e xs) used)
+        (evalBase σ' (.block s' e' xs') used') := by
+  have hn := (nextExp_rel h RExp.isValue fun _ _ h => h.isValue_eq).1
+  rw [evalBase_block hv, evalBase_block (h.isValue_eq ▸ hv), hn.leavesBlock_eq]
+  split
+  · exact .single
+      (.update hA (fun _ _ h => h) (hσ.removeAll hA hx) (fun _ _ h => .inl h)
+        (SymState.removeAll_isConcrete xs) (SymState.removeAll_isConcrete xs') hn)
+      (by simp)
+  · exact .empty
+
 theorem forall₂_get {V : Val → Val → Prop} {vs vs' : List Val} (h : List.Forall₂ V vs vs')
     {i : Nat} (hi : i < vs.length) (hi' : i < vs'.length)
     : V vs[i] vs'[i] :=
@@ -452,7 +502,8 @@ theorem evalBase_rel (hA : Inj A) (hB : Inj B) (hσ : StRel A B σ σ')
               by simp [InvId]
             ⟩
       · rintro _ ⟨Y, hY, rfl⟩
-        exact .comp h1 hX hY (.x (.inl ⟨rfl, rfl⟩))
+        exact .comp h1 hX hY
+          (.block (.cons (.inl ⟨rfl, rfl⟩) .nil) (.x (.inl ⟨rfl, rfl⟩)))
   | @not _ a a' h1 =>
       rcases h1.value_cases with ⟨v, v', rfl, rfl, hv⟩ | h1
       · cases v <;> cases v' <;> simp only [ValRel] at hv
@@ -509,13 +560,11 @@ theorem evalBase_rel (hA : Inj A) (hB : Inj B) (hσ : StRel A B σ σ')
           (.update hA (fun _ _ h => h) (hσ.removeAll hA xs_xs') (fun _ _ h => .inl h)
             (SymState.removeAll_isConcrete xs) (SymState.removeAll_isConcrete xs') (.v hv))
           (by simp)
-      · refine .of_empty ?_
-        cases a <;> first | rfl | simp at h1
+      · exact evalBase_block_rel hA hσ xs_xs' (s := []) (s' := []) ‹_› h1
   | @expr _ _ _ a a' s e s' e' hx h1 h2 =>
       rcases h1.value_cases with ⟨v, v', rfl, rfl, hv⟩ | h1
       · exact .silent (h2.withScope hx)
-      · refine .of_empty ?_
-        cases a <;> first | rfl | simp at h1
+      · exact evalBase_block_rel hA hσ hx (s := .expr _ :: _) (s' := .expr _ :: _) ‹_› h1
   | @decl _ _ _ e1 e1' x y s e s' e' hx h1 h2 =>
       rcases h1.value_cases with ⟨v, v', rfl, rfl, hv⟩ | h1
       · rintro _ ⟨X, hX, rfl⟩
@@ -542,8 +591,7 @@ theorem evalBase_rel (hA : Inj A) (hB : Inj B) (hσ : StRel A B σ σ')
           simp only [RExp.rename, List.map_nil] at h3
           exact h3.withScope
             (List.rel_append (hx.imp (upd_of_fresh hX' hY')) (.cons (.inl ⟨rfl, rfl⟩) .nil))
-      · refine .of_empty ?_
-        cases e1 <;> first | rfl | simp at h1
+      · exact evalBase_block_rel hA hσ hx (s := .decl _ _ :: _) (s' := .decl _ _ :: _) ‹_› h1
   | @ife _ a a' _ _ _ _ h1 h2 h3 =>
       rcases h1.value_cases with ⟨v, v', rfl, rfl, hv⟩ | h1
       · cases v <;> cases v' <;> simp only [ValRel] at hv

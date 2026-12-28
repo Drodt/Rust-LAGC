@@ -48,6 +48,12 @@ theorem Alpha.isBreakValOrContinue_eq {e e'} (h : Alpha V C R (.e e) (.e e'))
   case brk h => exact h.isValue_eq
   all_goals rfl
 
+theorem Alpha.leavesBlock_eq {e e'} (h : Alpha V C R (.e e) (.e e'))
+    : e.leavesBlock = e'.leavesBlock := by
+  cases h
+  case brk h | ret h => exact h.isValue_eq
+  all_goals rfl
+
 /-- The context of a redex: related subexpressions give related expressions. -/
 def CtxRel (V : Val → Val → Prop) (C : CId → CId → Prop) (R : LVar → LVar → Prop)
     (e e' : RExp) (n n' : RExp × HoleExp)
@@ -132,14 +138,22 @@ theorem nextExp_rel {e e' : RExp} (h : Alpha V C R (.e e) (.e e')) (stop : RExp 
       rw [nextExp, nextExp, hv _ _ h1]
       split
       · exact ctx_self (.block hx h1)
-      · exact ctx_sub (ih (by simp; omega) h1 _ hv) (next_lt _ (by simp; omega))
+      have hn := ih (by simp; omega) h1 RExp.isValue hv
+      simp only [hn.1.leavesBlock_eq]
+      split
+      · exact ctx_self (.block hx h1)
+      · exact ctx_sub hn (next_lt _ (by simp; omega))
           (next_lt _ (by simp; omega))
           (f := (.block [] · xs)) (f' := (.block [] · xs')) (fun _ _ hm => .block hx hm)
   | @expr _ xs xs' e1 e1' s e s' e' hx h1 h2 =>
       rw [nextExp, nextExp, hv _ _ h1]
       split
       · exact ctx_self (.expr hx h1 h2)
-      · exact ctx_sub (ih (by simp; omega) h1 _ hv) (next_lt _ (by simp; omega))
+      have hn := ih (by simp; omega) h1 RExp.isValue hv
+      simp only [hn.1.leavesBlock_eq]
+      split
+      · exact ctx_self (.expr hx h1 h2)
+      · exact ctx_sub hn (next_lt _ (by simp; omega))
           (next_lt _ (by simp; omega))
           (f := fun y => .block (.expr y :: s) e xs)
           (f' := fun y => .block (.expr y :: s') e' xs')
@@ -148,7 +162,11 @@ theorem nextExp_rel {e e' : RExp} (h : Alpha V C R (.e e) (.e e')) (stop : RExp 
       rw [nextExp, nextExp, hv _ _ h1]
       split
       · exact ctx_self (.decl hx h1 h2)
-      · exact ctx_sub (ih (by simp; omega) h1 _ hv) (next_lt _ (by simp; omega))
+      have hn := ih (by simp; omega) h1 RExp.isValue hv
+      simp only [hn.1.leavesBlock_eq]
+      split
+      · exact ctx_self (.decl hx h1 h2)
+      · exact ctx_sub hn (next_lt _ (by simp; omega))
           (next_lt _ (by simp; omega))
           (f := fun z => .block (.decl x z :: s) e xs)
           (f' := fun z => .block (.decl y z :: s') e' xs')

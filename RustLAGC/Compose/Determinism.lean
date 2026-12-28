@@ -101,8 +101,11 @@ theorem Tr_finite_or_infinite {P : RProg} {e : RExp} {σ : SymState} (h : TrUniq
 /--
   Lemma 3.23, (55).
 
-  Not provable as stated: rule (40) drops the variables of a block, but that is not enough for calls and
-  panics, see `not_Tr_dom_eq_call` and `not_Tr_dom_eq_panic`.
+  All variables are now dropped at the end of their scope: blocks also drop them when a jump or a panic
+  leaves the block, and the variables of patterns, parameters and results of calls have a block as well.
+
+  Not provable as stated: it lacks the hypotheses of `Tr_unique` on `e` (see `not_Tr_dom_eq_free`), and it
+  includes traces that end in the middle of the evaluation, see `not_Tr_dom_eq_panic`.
 -/
 theorem Tr_dom_eq (P : RProg) (e : RExp) (σ : SymState) (sh : SymTrace)
     (h : .ofList sh ∈ TrLim P e σ)
@@ -136,21 +139,21 @@ private abbrev eFree : RExp := .block [.decl "x" (.v (.b true))] (.ret (.x "y"))
 
 private theorem free_mem (X : LVar) (b : Bool)
     (h : X = "a" ∧ b = false ∨ X = "y" ∧ b = true)
-    : .ofList [.state σ0, .event (σ0.insert X tt) (.retEv (.b b)) (σ0.insert X tt)]
+    : .ofList [.state σ0, .state (σ0.insert X tt), .event σ0 (.retEv (.b b)) σ0]
       ∈ TrLim P0 eFree σ0 := by
-  refine .inl ⟨_, ⟨[⟨.block [] .unit [X]⟩], stepN_steps (n := 3) ?_, ?_⟩, rfl⟩
+  refine .inl ⟨_, ⟨[⟨.unit⟩], stepN_steps (n := 4) ?_, ?_⟩, rfl⟩
   · refine ⟨⟨[.state σ0, .state (σ0.insert X tt)], [⟨.block [] (.ret (.x "y")) [X]⟩]⟩,
         .update (σ := σ0) (by decide) rfl (by decide) ?_ ?_,
       ⟨_, [⟨.block [] (.ret (.v (.b b))) [X]⟩]⟩, .silent (σ := σ0.insert X tt) ?_ rfl rfl ?_,
-      _, .eval (σ := σ0.insert X tt) rfl rfl
-        ⟨[.event (σ0.insert X tt) (.retEv (.b b)) (σ0.insert X tt)], .empty, ?_, ?_, ?_, ?_⟩, rfl⟩
+      ⟨[.state σ0, .state (σ0.insert X tt), .state σ0], [⟨.ret (.v (.b b))⟩]⟩,
+        .update (σ := σ0.insert X tt) ?_ rfl rfl ?_ ?_,
+      _, .eval (σ := σ0) rfl rfl ⟨[.event σ0 (.retEv (.b b)) σ0], .empty, ?_, rfl, rfl, ?_⟩, rfl⟩
     · refine mem_eval_self (by simp [nextExp]) ?_
       simp only [evalBase]
       exact ⟨X, ⟨by simp, by simp [RExp.declVars], rfl⟩, by simp [RExp.rename]⟩
     all_goals rcases h with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
     all_goals first
       | decide
-      | rfl
       | (rw [eval_eq_nextExp _ _ (by simp)]; simp [nextExp, evalBase]; done)
       | (rw [eval_eq_nextExp _ _ (by simp)]; simp [nextExp, evalBase]; rfl)
   · intro d hd
@@ -168,8 +171,8 @@ theorem not_Tr_unique_free
   intro h
   have hP : P0.wf := by simp [RExp.unit, RExp.varsBound, RExp.isSource]
   obtain ⟨_, _, h⟩ := (h P0 eFree σ0 hP (by simp [RExp.isSource]) (by simp)).2 _ (free_mem "a" false (.inl ⟨rfl, rfl⟩))
-    _ (free_mem "y" true (.inr ⟨rfl, rfl⟩)) 2
-  have h : Option.Rel _ (some _) (some _) := h 1 (by omega)
+    _ (free_mem "y" true (.inr ⟨rfl, rfl⟩)) 3
+  have h : Option.Rel _ (some _) (some _) := h 2 (by omega)
   cases h with
   | some h =>
       obtain ⟨r, _, _, _, h⟩ := h.1
@@ -292,87 +295,71 @@ theorem not_Tr_unique_ref
   cases h with
   | some h => exact dang_ne _ h
 
-/-! #### (55): variables that no block drops -/
+/-! #### (55): variables that stay in the state -/
 
-private abbrev i0 : CId := ⟨0⟩
-private abbrev fnId : RFunc := .func "id" ["n"] (.ret (.x "n"))
-private abbrev P1 : RProg := .prog [fnId] (.func "main" [] .unit)
-private abbrev σ1 := σ0.insert "X" (.val (.z 3))
-private abbrev σ2 := σ1.insert "Y" (.val (.z 3))
-
-private abbrev callTr : SymTrace :=
-  [
-    .event σ0 (.invEv "id" i0 [.z 3]) σ0,
-    .event σ0 (.invREv "id" i0 [.val (.z 3)]) σ1,
-    .event σ1 (.retEv (.z 3)) σ1,
-    .event σ1 (.compREv i0 (.val (.z 3))) σ2
-  ]
-
-/-- `id(3)` for `fn id(n) { return n }`. There is no block and no declaration. -/
-private theorem call_mem : .ofList callTr ∈ TrLim P1 (.call "id" [.v (.z 3)]) σ0 := by
-  have hw : ∀ n ≤ 4, wf (callTr.take n) := by decide
-  refine .inl ⟨_, ⟨[⟨.v (.z 3)⟩], stepN_steps (n := 6) ?_, final_value ?_⟩, rfl⟩
-  · refine ⟨⟨callTr.take 1, [⟨.get i0⟩]⟩,
-        .eval rfl (by decide) ⟨[.event σ0 (.invEv "id" i0 [.z 3]) σ0], .empty, ?_, rfl, rfl, hw 1 (by omega)⟩,
-      ⟨callTr.take 2, [⟨.ret (.x "X")⟩, ⟨.get i0⟩]⟩,
-        .call (foo := fnId) rfl (by simp) ⟨invREvX σ0 "id" i0 ["X"],
-          ⟨[("X", .z 3)].toAssocList, by decide⟩,
-          ⟨i0, ["X"], by decide, by decide, by decide, by simp [RExp.declVars]; decide, by simp [RExp.rename]⟩, rfl, rfl,
-          hw 2 (by omega)⟩,
-      ⟨callTr.take 2, [⟨.ret (.v (.z 3))⟩, ⟨.get i0⟩]⟩,
-        .silent (hw 2 (by omega)) rfl rfl ?_,
-      ⟨callTr.take 3, [⟨.unit⟩, ⟨.get i0⟩]⟩,
-        .eval rfl rfl ⟨[.event σ1 (.retEv (.z 3)) σ1], .empty, ?_, rfl, rfl, hw 3 (by omega)⟩,
-      ⟨callTr, [⟨.x "Y"⟩]⟩,
-        .ret rfl rfl ⟨compREvX σ1 i0 "Y", ⟨[("Y", .z 3)].toAssocList, by decide⟩, ?_, rfl, rfl,
-          hw 4 (by omega)⟩,
-      _, .silent (hw 4 (by omega)) rfl rfl ?_, rfl⟩
-    · rw [eval_eq_nextExp _ _ (by simp)]; simp [nextExp, evalBase]
-    · rw [eval_eq_nextExp _ _ (by simp)]; simp [nextExp, evalBase]
-    · rw [eval_eq_nextExp _ _ (by simp)]; simp [nextExp, evalBase]
-    · rw [eval_eq_nextExp _ _ (by simp)]; simp [nextExp, evalBase]; decide
-    · rw [eval_eq_nextExp _ _ (by simp)]; simp [nextExp, evalBase]
-  · intro _ _ _ h; cases h
-
-/--
-  (55) is false for `id(3)`: the parameter from rule (34) and the result from rule (36) stay in the
-  final state. Neither belongs to a block, so changing rule (40) does not affect this.
--/
-theorem not_Tr_dom_eq_call
+/-- (55) is false for `x = true` in the empty state: the assignment adds the unbound variable `x`. -/
+theorem not_Tr_dom_eq_free
     : ¬ ∀ sh,
-          .ofList sh ∈ TrLim P1 (.call "id" [.v (.z 3)]) σ0
+          .ofList sh ∈ TrLim P0 (.assign (.x "x") (.v (.b true))) σ0
           → ∃ σ', sh.last? = some σ' ∧ ∀ x, x ∈ σ0.dom ↔ x ∈ σ'.dom := by
   intro h
-  obtain ⟨σ', hl, hd⟩ := h _ call_mem
+  have hs : StepN P0 1 (.init σ0 (.assign (.x "x") (.v (.b true))))
+      ⟨[.state σ0, .state (σ0.insert "x" tt)], [⟨.unit⟩]⟩ := by
+    refine ⟨_, .update (by decide) rfl (by decide) ?_ (by decide), rfl⟩
+    rw [eval_eq_nextExp _ _ (by simp)]; simp [nextExp, evalBase]
+  obtain ⟨σ', hl, hd⟩ :=
+    h _ (.inl ⟨_, ⟨_, stepN_steps hs, final_value (by intro _ _ _ h; cases h)⟩, rfl⟩)
   cases hl
-  exact absurd ((hd "Y").mpr (by decide)) (by decide)
+  exact absurd ((hd "x").mpr (by decide)) (by decide)
+
+private abbrev i0 : CId := ⟨0⟩
+private abbrev P1 : RProg := .prog [.func "f" [] .panic] (.func "main" [] .unit)
 
 /--
-  (55) is false for `{ let x = true; panic!() }`: evaluation stops at the panic, before rule (40) can
-  drop `x`.
+  (55) is false for `{ let x = true; f() }` with `fn f() { panic!() }`: the panic removes the blocks of
+  `f`, but the caller still waits for the result, with `x` in its scope.
 -/
 theorem not_Tr_dom_eq_panic
     : ¬ ∀ sh,
-          .ofList sh ∈ TrLim P0 (.block [.decl "x" (.v (.b true))] .panic) σ0
+          .ofList sh ∈ TrLim P1 (.block [.decl "x" (.v (.b true))] (.call "f" [])) σ0
           → ∃ σ', sh.last? = some σ' ∧ ∀ x, x ∈ σ0.dom ↔ x ∈ σ'.dom := by
   intro h
-  have hs : StepN P0 2 (.init σ0 (.block [.decl "x" (.v (.b true))] .panic))
-      ⟨[.state σ0, .event u1 .panicEv u1], [⟨.block [] (.v (.tuple [])) ["a"]⟩]⟩ := by
-    refine ⟨⟨[.state σ0, .state u1], [⟨.block [] .panic ["a"]⟩]⟩,
+  let t : SymTrace :=
+    [
+      .state σ0,
+      .event u1 (.invEv "f" i0 []) u1,
+      .event u1 (.invREv "f" i0 []) u1,
+      .event u1 .panicEv u1
+    ]
+  have hw : ∀ n ≤ 4, wf (t.take n) := by decide
+  have hs : StepN P1 5 (.init σ0 (.block [.decl "x" (.v (.b true))] (.call "f" [])))
+      ⟨t, [⟨.v (.tuple [])⟩, ⟨.block [] (.get i0) ["a"]⟩]⟩ := by
+    refine ⟨⟨[.state σ0, .state u1], [⟨.block [] (.call "f" []) ["a"]⟩]⟩,
         .update (by decide) rfl (by decide) ?_ (by decide),
-      _, .eval (σ := u1) rfl (by decide)
-        ⟨[.event u1 .panicEv u1], .empty, ?_, by decide, rfl, by decide⟩, rfl⟩
+      ⟨t.take 2, [⟨.block [] (.get i0) ["a"]⟩]⟩,
+        .eval (σ := u1) rfl rfl
+          ⟨[.event u1 (.invEv "f" i0 []) u1], .empty, ?_, rfl, rfl, hw 2 (by omega)⟩,
+      ⟨t.take 3, [⟨.block [] .panic⟩, ⟨.block [] (.get i0) ["a"]⟩]⟩,
+        .call (σ := u1) (foo := .func "f" [] .panic) rfl (by simp)
+          ⟨invREvX u1 "f" i0 [], .empty,
+            ⟨i0, [], by decide, by decide, by decide, by simp, by simp [RExp.renameAll]⟩,
+            rfl, rfl, hw 3 (by omega)⟩,
+      ⟨t.take 3 ++ [.state u1], [⟨.panic⟩, ⟨.block [] (.get i0) ["a"]⟩]⟩,
+        .update (σ := u1) (σ' := u1) (hw 3 (by omega)) rfl rfl ?_ (by decide),
+      _, .eval (σ := u1) rfl rfl
+        ⟨[.event u1 .panicEv u1], .empty, ?_, rfl, rfl, hw 4 (by omega)⟩, rfl⟩
     · refine mem_eval_self (by simp [nextExp]) ?_
       simp only [evalBase]
       exact ⟨"a", ⟨by simp, by simp [RExp.declVars], by decide⟩, by simp [RExp.rename]⟩
+    · rw [eval_eq_nextExp _ _ (by simp)]; simp [nextExp, evalBase, replaceCont]
     · rw [eval_eq_nextExp _ _ (by simp)]; simp [nextExp, evalBase]
-  have hf
-      : Final P0
-          ⟨[.state σ0, .event u1 .panicEv u1], [⟨.block [] (.v (.tuple [])) ["a"]⟩]⟩ := by
+    · rw [eval_eq_nextExp _ _ (by simp)]; simp [nextExp, evalBase]
+  have hf : Final P1 ⟨t, [⟨.v (.tuple [])⟩, ⟨.block [] (.get i0) ["a"]⟩]⟩ := by
     intro d hd
     cases hd with
     | eval _ hr _ => exact absurd hr (by decide)
     | call _ _ h => obtain ⟨_, _, _, h⟩ := h.invoked; cases h
+    | ret _ hr _ => cases hr
   obtain ⟨σ', hl, hd⟩ := h _ (.inl ⟨_, ⟨_, stepN_steps hs, hf⟩, rfl⟩)
   cases hl
   exact absurd ((hd "a").mpr (by decide)) (by decide)

@@ -300,9 +300,11 @@ theorem Sim.call {P : RProg} (hP : P.wf) (h : Sim xs A B C σ σ' sh sh' k k') {
       _,
       h.addEvent hA' hAA h.injC (fun _ _ h => h) (fun _ _ h => .inl h) hst hd
         (.invR hi (hv.imp fun _ _ h => h.mono hAA fun _ _ h _ _ => h))
-        (.cons ?_ (forall₂_stack_mono h.stack hAA (fun _ _ h => h) (fun _ _ h _ _ => h)))
+        (.cons (.block ?_ ?_)
+          (forall₂_stack_mono h.stack hAA (fun _ _ h => h) (fun _ _ h _ _ => h)))
         hw hw'
     ⟩
+    · exact List.forall₂_iff_zip.mpr ⟨hl.trans hl'.symm, fun h => hz _ h⟩
     have hb : foo.exp.varsBound foo.par := List.all_eq_true.mp hP.2.2.2.1 foo hf
     have hso : foo.exp.isSource := List.all_eq_true.mp hP.2.2.2.2 foo hf
     have hz₁ : (foo.par.zip Xs).map Prod.snd = Xs := List.map_snd_zip (by omega)

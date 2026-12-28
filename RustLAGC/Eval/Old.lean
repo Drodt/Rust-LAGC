@@ -35,7 +35,12 @@ def evalOld (σ : SymState) (e : RExp) (used : Used := .none) : Set ContTr :=
   | .not e' => replaceCont (evalOld σ e' used) .not
   -- block
   | .block [] (.v vl) xs => {([.state σ, .state (σ.removeAll xs)], ⟨.v vl⟩)}
-  | .block [] e2 xs => replaceCont (evalOld σ e2 used) (.block [] · xs)
+  | .block [] e2 xs =>
+      let e' := (nextExp e2 RExp.isValue).1
+      if e'.leavesBlock then
+        {([.state σ, .state (σ.removeAll xs)], ⟨e'⟩)}
+      else
+        replaceCont (evalOld σ e2 used) (.block [] · xs)
   | .block (.decl x (.v vl) :: s) e2 xs =>
       {(
         [TraceElem.state σ, TraceElem.state (σ.insert x' (.val vl))],
@@ -45,10 +50,18 @@ def evalOld (σ : SymState) (e : RExp) (used : Used := .none) : Set ContTr :=
         (_ : x' ∉ σ.dom ∧ x' ∉ (RExp.block s e2).declVars ∧ used.var x' = false)
       }
   | .block (.decl x e :: s) e2 xs =>
-      replaceCont (evalOld σ e used) (fun y => .block (.decl x y :: s) e2 xs)
+      let e' := (nextExp e RExp.isValue).1
+      if e'.leavesBlock then
+        {([.state σ, .state (σ.removeAll xs)], ⟨e'⟩)}
+      else
+        replaceCont (evalOld σ e used) (fun y => .block (.decl x y :: s) e2 xs)
   | .block (.expr (.v _) :: s) e2 xs => {(singleton σ, ⟨.block s e2 xs⟩)}
   | .block (.expr e1 :: s) e2 xs =>
-      replaceCont (evalOld σ e1 used) (fun x => .block (.expr x :: s) e2 xs)
+      let e' := (nextExp e1 RExp.isValue).1
+      if e'.leavesBlock then
+        {([.state σ, .state (σ.removeAll xs)], ⟨e'⟩)}
+      else
+        replaceCont (evalOld σ e1 used) (fun x => .block (.expr x :: s) e2 xs)
   -- ref s
   | .refS (.x y) =>
       {(singleton σ, ⟨.v (.refS (Place.pV y) b)⟩) |
@@ -172,7 +185,7 @@ def evalOld (σ : SymState) (e : RExp) (used : Used := .none) : Set ContTr :=
           | some vs => {([.event σ (EventMarker.invEv foo i vs) σ], ⟨.get i⟩) | (i : CId)}
           | none => panic! "unreachable: tuple element is neither a value nor evaluable"
   | .get i =>
-      {(SymTrace.compREvX σ i X, ⟨.x X⟩) |
+      {(SymTrace.compREvX σ i X, ⟨.block [] (.x X) [X]⟩) |
         (X : LVar) (_ : X ∉ σ.dom ∧ used.var X = false)
       }
   | .ret (.v vl) => {(SymTrace.retEv σ vl, ⟨.unit⟩)}

@@ -200,12 +200,13 @@ private abbrev P : RProg := .prog [fnId] (.func "main" [] .unit)
 
 private abbrev σ0 := SymState.empty
 private abbrev σ1 := σ0.insert "X" (.val (.z 3))
-private abbrev σ2 := σ1.insert "Y" (.val (.z 3))
+private abbrev σ2 := σ0.insert "Y" (.val (.z 3))
 private abbrev i0 : CId := ⟨0⟩
 private abbrev tInv : _root_.TraceElem := .event σ0 (.invEv "id" i0 [.z 3]) σ0
 private abbrev tInvR : _root_.TraceElem := .event σ0 (.invREv "id" i0 [.val (.z 3)]) σ1
-private abbrev tRet : _root_.TraceElem := .event σ1 (.retEv (.z 3)) σ1
-private abbrev tComp : _root_.TraceElem := .event σ1 (.compREv i0 (.val (.z 3))) σ2
+private abbrev tRet : _root_.TraceElem := .event σ0 (.retEv (.z 3)) σ0
+private abbrev tComp : _root_.TraceElem := .event σ0 (.compREv i0 (.val (.z 3))) σ2
+private abbrev tCall : SymTrace := [tInv, tInvR, .state σ1, tRet, tComp, .state σ0]
 
 -- Example 3.14: `!b` evaluates to `tt` in two steps
 private theorem notB
@@ -221,14 +222,16 @@ private theorem notB
   · rw [eval_eq_nextExp _ _ (by simp)]; simp [nextExp, evalBase]
   · rw [eval_eq_nextExp _ _ (by simp)]; simp [nextExp, evalBase]
 
--- Rules (50) to (52) together: `id(3)` evaluates to `3` in six steps
+-- Rules (50) to (52) together: `id(3)` evaluates to `3` in nine steps. The parameter and the variable for
+-- the result are dropped again
 private theorem callId
-    : StepN P 6 (.init σ0 (.call "id" [.v (.z 3)]))
-        ⟨[tInv, tInvR, tRet, tComp], [⟨.v (.z 3)⟩]⟩ := by
+    : StepN P 9 (.init σ0 (.call "id" [.v (.z 3)])) ⟨tCall, [⟨.v (.z 3)⟩]⟩ := by
+  have hw : ∀ n ≤ 7, wf (tCall.take n) := by decide
+  let e (e : RExp) : RExp := .block [] (.block [.expr (.ret e)] .unit) ["X"]
   refine ⟨
-    ⟨[tInv], [⟨.get i0⟩]⟩,
+    ⟨tCall.take 1, [⟨.get i0⟩]⟩,
     .eval rfl (by decide) ⟨[tInv], .empty, ?_, by decide, rfl, by decide⟩,
-    ⟨[tInv, tInvR], [⟨.block [.expr (.ret (.x "X"))] .unit⟩, ⟨.get i0⟩]⟩,
+    ⟨tCall.take 2, [⟨e (.x "X")⟩, ⟨.get i0⟩]⟩,
     .call (foo := fnId) rfl (by simp)
       ⟨
         invREvX σ0 "id" i0 ["X"],
@@ -240,34 +243,43 @@ private theorem callId
           by decide,
           by decide,
           by simp [RExp.declVars, RExp.unit]; decide,
-          by simp [RExp.rename, RStmt.rename, RExp.unit]
+          by simp [e, RExp.rename, RStmt.rename, RExp.unit]
         ⟩,
         by decide,
         rfl,
-        by decide
+        hw 2 (by omega)
       ⟩,
-    ⟨[tInv, tInvR], [⟨.block [.expr (.ret (.v (.z 3)))] .unit⟩, ⟨.get i0⟩]⟩,
-    .silent (by decide) rfl (by decide) ?_,
-    ⟨[tInv, tInvR, tRet], [⟨.block [.expr .unit] .unit⟩, ⟨.get i0⟩]⟩,
-    .eval rfl (by decide) ⟨[tRet], .empty, ?_, by decide, rfl, by decide⟩,
-    ⟨[tInv, tInvR, tRet, tComp], [⟨.x "Y"⟩]⟩,
+    ⟨tCall.take 2, [⟨e (.v (.z 3))⟩, ⟨.get i0⟩]⟩,
+    .silent (hw 2 (by omega)) rfl rfl ?_,
+    ⟨tCall.take 3, [⟨.block [] (.ret (.v (.z 3))) ["X"]⟩, ⟨.get i0⟩]⟩,
+    .update (σ := σ1) (σ' := σ1) (hw 2 (by omega)) rfl rfl ?_ (hw 3 (by omega)),
+    ⟨tCall.take 3 ++ [.state σ0], [⟨.ret (.v (.z 3))⟩, ⟨.get i0⟩]⟩,
+    .update (σ := σ1) (σ' := σ0) (hw 3 (by omega)) rfl rfl ?_ (by decide),
+    ⟨tCall.take 4, [⟨.unit⟩, ⟨.get i0⟩]⟩,
+    .eval rfl rfl ⟨[tRet], .empty, ?_, by decide, rfl, hw 4 (by omega)⟩,
+    ⟨tCall.take 5, [⟨.block [] (.x "Y") ["Y"]⟩]⟩,
     .ret rfl rfl
       ⟨
-        compREvX σ1 i0 "Y",
+        compREvX σ0 i0 "Y",
         ⟨[("Y", .z 3)].toAssocList, by decide⟩,
         ?_,
         by decide,
         rfl,
-        by decide
+        hw 5 (by omega)
       ⟩,
+    ⟨tCall.take 5, [⟨.block [] (.v (.z 3)) ["Y"]⟩]⟩,
+    .silent (hw 5 (by omega)) rfl rfl ?_,
     _,
-    .silent (by decide) rfl (by decide) ?_,
+    .update (σ := σ2) (σ' := σ0) (hw 5 (by omega)) rfl rfl ?_ (by decide),
     rfl
   ⟩
   · rw [eval_eq_nextExp _ _ (by simp)]; simp [nextExp, evalBase]
-  · rw [eval_eq_nextExp _ _ (by simp [RExp.unit])]; simp [nextExp, evalBase]
-  · rw [eval_eq_nextExp _ _ (by simp [RExp.unit])]; simp [nextExp, evalBase]
+  · rw [eval_eq_nextExp _ _ (by simp [e, RExp.unit])]; simp [e, nextExp, evalBase]
+  · rw [eval_eq_nextExp _ _ (by simp [e, RExp.unit])]; simp [e, nextExp, evalBase]
+  · rw [eval_eq_nextExp _ _ (by simp)]; simp [nextExp, evalBase]
+  · rw [eval_eq_nextExp _ _ (by simp)]; simp [nextExp, evalBase]
   · rw [eval_eq_nextExp _ _ (by simp)]; simp [nextExp, evalBase]; decide
+  · rw [eval_eq_nextExp _ _ (by simp)]; simp [nextExp, evalBase]
   · rw [eval_eq_nextExp _ _ (by simp)]; simp [nextExp, evalBase]
 
 -- The two results above are therefore elements of `Tr`
@@ -277,7 +289,7 @@ example
   refine ⟨[⟨.v (.b true)⟩], stepN_steps notB, final_value ?_⟩
   intro _ _ _ h; cases h
 
-example : [tInv, tInvR, tRet, tComp] ∈ Tr P (.call "id" [.v (.z 3)]) σ0 := by
+example : tCall ∈ Tr P (.call "id" [.v (.z 3)]) σ0 := by
   refine ⟨[⟨.v (.z 3)⟩], stepN_steps callId, final_value ?_⟩
   intro _ _ _ h; cases h
 
@@ -290,7 +302,7 @@ example
   rfl
 
 -- Why `running`: `wf` alone accepts a second return, and a silent step after a panic
-example : (chop [tRet] (SymTrace.retEv σ1 (.z 4))).map wf = some true := by decide
+example : (chop [tRet] (SymTrace.retEv σ0 (.z 4))).map wf = some true := by decide
 example : (chop [.event σ0 .panicEv σ0] (singleton σ0)).map wf = some true := by decide
 
 end Examples

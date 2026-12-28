@@ -8,16 +8,17 @@ theorem next_wf (e e' : RExp) (stop : RExp → Bool) (he : HoleExp)
     : he e' = e := by
   fun_induction nextExp e stop generalizing e' he with
   -- `tuple`/`arr`: the unreachable `panic!` branch contradicts `splitExprList_some`
-  | case30 _ _ hall _ _ hs | case33 _ _ hall _ _ hs | case41 _ _ _ hall _ _ hs =>
+  | case33 _ _ hall _ _ hs | case36 _ _ hall _ _ hs | case44 _ _ _ hall _ _ hs =>
     obtain ⟨_, _, _, hs'⟩ := splitExprList_some hall
     simp [hs'] at hs
   -- `tuple`/`arr`: recursing into the split-off element
-  | case29 _ _ _ _ _ _ hs _ _ _ hn ih | case32 _ _ _ _ _ _ hs _ _ _ hn ih
-  | case40 _ _ _ _ _ _ _ hs _ _ _ hn ih =>
+  | case32 _ _ _ _ _ _ hs _ _ _ hn ih | case35 _ _ _ _ _ _ hs _ _ _ hn ih
+  | case43 _ _ _ _ _ _ _ hs _ _ _ hn ih =>
     obtain ⟨rfl, rfl⟩ := Prod.mk.inj res
     simp [ih _ _ hn, ← splitExprList_eq hs]
-  -- `lframe` without a jump in evaluation position
-  | case19 _ _ _ _ _ _ _ hn _ ih =>
+  -- `block` and `lframe` without a jump in evaluation position
+  | case7 _ _ _ _ _ _ hn _ ih | case10 _ _ _ _ _ _ _ _ _ hn _ ih
+  | case13 _ _ _ _ _ _ _ _ hn _ ih | case22 _ _ _ _ _ _ _ hn _ ih =>
     obtain ⟨rfl, rfl⟩ := Prod.mk.inj res
     simp [ih _ _ hn]
   -- all other cases: either the identity hole, or a single recursive call
@@ -245,22 +246,40 @@ theorem evalOld_lframe_of_jump {used : Used} (σ : SymState) (lbl : Label)
     (cases e <;> simp at h <;> rw [evalOld.eq_def, evalBase.eq_def] <;> simp only [hj])
 
 theorem evalOld_block_nil_of_not_isValue {used : Used} (σ : SymState) (e : RExp)
-    (xs : List RVar) (h : ¬ e.isValue)
+    (xs : List RVar) (h : ¬ e.isValue) (h' : ¬ (nextExp e RExp.isValue).1.leavesBlock)
     : evalOld σ (.block [] e xs) used
       = replaceCont (evalOld σ e used) (.block [] · xs) := by
-  cases e <;> simp at h <;> rw [evalOld.eq_def]
+  cases e <;> simp at h <;> rw [evalOld.eq_def] <;> simp only [ite_eq_right h']
+
+/-- If a jump or a panic is evaluated next, `evalOld` and `evalBase` agree on the block around it. -/
+theorem evalOld_block_of_leavesBlock {used : Used} (σ : SymState) (s : List RStmt)
+    (e : RExp) (xs : List RVar)
+    (h : (nextExp (RExp.blockHead s e) RExp.isValue).1.leavesBlock)
+    : evalOld σ (.block s e xs) used = evalBase σ (.block s e xs) used := by
+  have hv : ∀ v, RExp.blockHead s e ≠ .v v := by
+    intro v hv; rw [hv] at h; simp [nextExp] at h
+  rcases s with _ | ⟨a | ⟨_, a⟩, s⟩
+  · cases e <;> first
+      | exact absurd rfl (hv _)
+      | (rw [evalOld.eq_def, evalBase.eq_def]; simp only [RExp.blockHead] at h ⊢; simp only [h, ite_true])
+  all_goals
+    cases a <;> first
+      | exact absurd rfl (hv _)
+      | (rw [evalOld.eq_def, evalBase.eq_def]; simp only [RExp.blockHead] at h ⊢; simp only [h, ite_true])
 
 theorem evalOld_block_decl_of_not_isValue {used : Used} (σ : SymState) (x : RVar)
     (e : RExp) (s : List RStmt) (e2 : RExp) (xs : List RVar) (h : ¬ e.isValue)
+    (h' : ¬ (nextExp e RExp.isValue).1.leavesBlock)
     : evalOld σ (.block (.decl x e :: s) e2 xs) used
       = replaceCont (evalOld σ e used) (fun y => .block (.decl x y :: s) e2 xs) := by
-  cases e <;> simp at h <;> rw [evalOld.eq_def]
+  cases e <;> simp at h <;> rw [evalOld.eq_def] <;> simp only [ite_eq_right h']
 
 theorem evalOld_block_expr_of_not_isValue {used : Used} (σ : SymState) (e : RExp)
     (s : List RStmt) (e2 : RExp) (xs : List RVar) (h : ¬ e.isValue)
+    (h' : ¬ (nextExp e RExp.isValue).1.leavesBlock)
     : evalOld σ (.block (.expr e :: s) e2 xs) used
       = replaceCont (evalOld σ e used) (fun y => .block (.expr y :: s) e2 xs) := by
-  cases e <;> simp at h <;> rw [evalOld.eq_def]
+  cases e <;> simp at h <;> rw [evalOld.eq_def] <;> simp only [ite_eq_right h']
 
 theorem evalOld_tplField_of_not_isValue {used : Used} (σ : SymState) (e : RExp)
     (n : Nat) (h : ¬ e.isValue)
@@ -451,7 +470,7 @@ theorem nextExp_idem (e : RExp) (stop : RExp → Bool) (hs : stop = RExp.isValue
     (hwf : e.wf)
     : (nextExp (nextExp e stop).1 RExp.isValue).1 = (nextExp e stop).1 := by
   fun_induction nextExp e stop with
-  | case30 _ _ hall _ _ hs' | case33 _ _ hall _ _ hs' | case41 _ _ _ hall _ _ hs' =>
+  | case33 _ _ hall _ _ hs' | case36 _ _ hall _ _ hs' | case44 _ _ _ hall _ _ hs' =>
     obtain ⟨_, _, _, h'⟩ := splitExprList_some hall
     simp [h'] at hs'
   | _ =>
@@ -637,10 +656,13 @@ theorem eval_equiv {used : Used} (σ : SymState) (e : RExp) (hEWF : e.wf)
       · obtain ⟨vl, rfl⟩ : ∃ vl, e1 = .v vl := by cases e1 <;> simp_all
         unfold evalOld eval evalBase nextExp
         simp
+      by_cases hb : (nextExp e1 RExp.isValue).1.leavesBlock
+      · rw [evalOld_block_of_leavesBlock σ [] e1 xs hb,
+          eval_of_nextExp_self σ _ id (by rw [nextExp]; simp only [hv, hb]; simp)]
       · rcases hn : nextExp e1 RExp.isValue with ⟨e', he⟩
         have h1 : nextExp (.block [] e1 xs) RExp.isValue = (e', (.block [] · xs) ∘ he) := by
           rw [nextExp]; simp_all
-        rw [evalOld_block_nil_of_not_isValue σ e1 xs hv,
+        rw [evalOld_block_nil_of_not_isValue σ e1 xs hv hb,
           eval_equiv σ e1 (by simp_all) (by simpa using hN), eval_hole σ _ _ _ h1,
           eval_hole σ e1 _ _ hn, replaceCont_comp]
   | .block (.decl x e0 :: s) e2 xs =>
@@ -654,11 +676,14 @@ theorem eval_equiv {used : Used} (σ : SymState) (e : RExp) (hEWF : e.wf)
       · obtain ⟨vl, rfl⟩ : ∃ vl, e0 = .v vl := by cases e0 <;> simp_all
         unfold evalOld eval evalBase nextExp
         simp
+      by_cases hb : (nextExp e0 RExp.isValue).1.leavesBlock
+      · rw [evalOld_block_of_leavesBlock σ (.decl x e0 :: s) e2 xs hb,
+          eval_of_nextExp_self σ _ id (by rw [nextExp]; simp only [hv, hb]; simp)]
       · rcases hn : nextExp e0 RExp.isValue with ⟨e', he⟩
         have h1 : nextExp (.block (.decl x e0 :: s) e2 xs) RExp.isValue
             = (e', fun y => .block (.decl x (he y) :: s) e2 xs) := by
           rw [nextExp]; simp_all
-        rw [evalOld_block_decl_of_not_isValue σ x e0 s e2 xs hv,
+        rw [evalOld_block_decl_of_not_isValue σ x e0 s e2 xs hv hb,
           eval_equiv σ e0 (by simp_all) hN0, eval_hole σ _ _ _ h1, eval_hole σ e0 _ _ hn,
           replaceCont_comp]
         rfl
@@ -672,11 +697,14 @@ theorem eval_equiv {used : Used} (σ : SymState) (e : RExp) (hEWF : e.wf)
       · obtain ⟨vl, rfl⟩ : ∃ vl, e0 = .v vl := by cases e0 <;> simp_all
         unfold evalOld eval evalBase nextExp
         simp
+      by_cases hb : (nextExp e0 RExp.isValue).1.leavesBlock
+      · rw [evalOld_block_of_leavesBlock σ (.expr e0 :: s) e2 xs hb,
+          eval_of_nextExp_self σ _ id (by rw [nextExp]; simp only [hv, hb]; simp)]
       · rcases hn : nextExp e0 RExp.isValue with ⟨e', he⟩
         have h1 : nextExp (.block (.expr e0 :: s) e2 xs) RExp.isValue
             = (e', fun y => .block (.expr (he y) :: s) e2 xs) := by
           rw [nextExp]; simp_all
-        rw [evalOld_block_expr_of_not_isValue σ e0 s e2 xs hv,
+        rw [evalOld_block_expr_of_not_isValue σ e0 s e2 xs hv hb,
           eval_equiv σ e0 (by simp_all) hN0, eval_hole σ _ _ _ h1, eval_hole σ e0 _ _ hn,
           replaceCont_comp]
         rfl
