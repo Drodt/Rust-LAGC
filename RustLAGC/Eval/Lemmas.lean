@@ -31,6 +31,16 @@ theorem next_id (e e' : RExp) (stop : RExp → Bool) (res : nextExp e stop = (e'
     : e' = e :=
   next_wf e e' stop id res
 
+/-- If `nextExp` finds a `return` or a `break`, then its argument is a value. -/
+theorem nextExp_jump_isValue (e : RExp) (stop : RExp → Bool)
+    : (∀ a, (nextExp e stop).1 = .ret a → a.isValue)
+      ∧ ∀ l a, (nextExp e stop).1 = .brk l a → a.isValue := by
+  fun_induction nextExp e stop with
+  | case33 _ _ hall _ _ hs | case36 _ _ hall _ _ hs | case44 _ _ _ hall _ _ hs =>
+    obtain ⟨_, _, _, hs'⟩ := splitExprList_some hall
+    simp [hs'] at hs
+  | _ => simp_all
+
 /-- The expression selected by `nextExp` is no larger than the input. -/
 theorem nextExp_fst_size {e e' : RExp} {stop : RExp → Bool} {he : HoleExp}
     (h : nextExp e stop = (e', he))

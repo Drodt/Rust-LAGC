@@ -432,13 +432,15 @@ def isBreakValOrContinue : RExp → Bool
   | _ => false
 
 /--
-  Expressions that leave the block around them: `break` and `return` with a value, `continue`, and
-  `panic!()`.
+  Expressions that leave the block around them: `break`, `return`, `continue`, and a panic.
+
+  This is only used for the expression that `nextExp` finds. It is not checked that the argument of a
+  `break` or `return` is a value, because `nextExp` guarantees it (see `nextExp_jump_isValue`): otherwise
+  it finds an expression in the argument instead.
 -/
 @[simp]
 def leavesBlock : RExp → Bool
-  | .cont _ | .panic => true
-  | .brk _ e | .ret e => e.isValue
+  | .cont _ | .panic | .brk _ _ | .ret _ => true
   | _ => false
 
 /-- The expression that is evaluated first in the block `{ s e }`. -/

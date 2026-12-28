@@ -50,9 +50,7 @@ theorem Alpha.isBreakValOrContinue_eq {e e'} (h : Alpha V C R (.e e) (.e e'))
 
 theorem Alpha.leavesBlock_eq {e e'} (h : Alpha V C R (.e e) (.e e'))
     : e.leavesBlock = e'.leavesBlock := by
-  cases h
-  case brk h | ret h => exact h.isValue_eq
-  all_goals rfl
+  cases h <;> rfl
 
 /-- The context of a redex: related subexpressions give related expressions. -/
 def CtxRel (V : Val → Val → Prop) (C : CId → CId → Prop) (R : LVar → LVar → Prop)

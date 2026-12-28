@@ -1,3 +1,4 @@
+import RustLAGC.Compose.Scopes
 import RustLAGC.Compose.SimStep
 
 /-!
@@ -6,11 +7,12 @@ import RustLAGC.Compose.SimStep
   - (53) is `Tr_unique`. Its proof is a simulation: two configurations that are equal up to names
     (`Sim`) take steps to configurations that are equal up to names (`Sim.step`).
   - (54) is `Tr_finite_or_infinite`. As in the paper it is a consequence of (53), which it takes as a
-    hypothesis; it contains no `sorry`.
-  - (55) is `Tr_dom_eq`, which is `sorry`.
+    hypothesis.
+  - (55) is `Tr_dom_eq`, for runs that end with a single value. Its proof is an invariant: the state holds
+    exactly the initial variables and those in the scopes of the open blocks (`Scoped`).
 
-  The section `Counterexamples` proves that (53) needs each of its hypotheses on `e` and `σ`, and that
-  (55) does not hold as stated.
+  The section `Counterexamples` proves that (53) and (55) need their hypotheses on `e` and `σ`, and that
+  (55) does not hold for all maximal traces.
 -/
 
 open SymTrace
@@ -99,24 +101,52 @@ theorem Tr_finite_or_infinite {P : RProg} {e : RExp} {σ : SymState} (h : TrUniq
   · exact .inr fun t ht hf' => hf ⟨t, ht, hf'⟩
 
 /--
-  Lemma 3.23, (55).
+  Lemma 3.23, (55): if the evaluation ends with a single value, the last state has the same variables as
+  the first one.
 
-  All variables are now dropped at the end of their scope: blocks also drop them when a jump or a panic
-  leaves the block, and the variables of patterns, parameters and results of calls have a block as well.
+  The hypotheses are those of `Tr_unique`, except for `σ.refsBound`, which is not needed. Free variables
+  could be added by an assignment, see `not_Tr_dom_eq_free`, and `e.isSource` excludes blocks that already
+  have a scope at the start, see `not_Tr_dom_eq_scope`.
 
-  Not provable as stated: it lacks the hypotheses of `Tr_unique` on `e` (see `not_Tr_dom_eq_free`), and it
-  includes traces that end in the middle of the evaluation, see `not_Tr_dom_eq_panic`.
+  The paper states (55) for all traces. But a trace can also end in the middle of the evaluation. In
+  particular, a panic stops the evaluation while the callers still wait for a result, and their variables
+  stay in the state, see `not_Tr_dom_eq_panic`.
 -/
-theorem Tr_dom_eq (P : RProg) (e : RExp) (σ : SymState) (sh : SymTrace)
-    (h : .ofList sh ∈ TrLim P e σ)
+theorem Tr_dom_eq (P : RProg) (e : RExp) (σ : SymState) (hP : P.wf)
+    (he : e.varsBound σ.dom) (hs : e.isSource) {sh : SymTrace} {v : Val}
+    (h : Steps P (.init σ e) ⟨sh, [⟨.v v⟩]⟩)
     : ∃ σ', sh.last? = some σ' ∧ ∀ x, x ∈ σ.dom ↔ x ∈ σ'.dom := by
-  sorry
+  by_cases hc : σ.isConcrete
+  · have key : ∀ d, Steps P (.init σ e) d → Scoped σ.dom d :=
+      fun d h => by
+        induction h with
+        | refl => exact .init hc he hs
+        | tail _ h ih => exact ih.step hP h
+    obtain ⟨σ', hl, hd⟩ := (key _ h).dom_eq
+    exact ⟨σ', hl, fun x => (hd x).symm⟩
+  · -- no step is possible
+    rcases h.cases_head with h | ⟨_, h, _⟩
+    · cases h; exact ⟨σ, rfl, fun _ => .rfl⟩
+    · exact absurd h.init_isConcrete hc
+
+/-- (55) for a well-formed program: if it ends with a value, all variables have been dropped. -/
+theorem RProg.Tr_dom_eq (P : RProg) (hP : P.wf) {sh : SymTrace} {v : Val}
+    (h : Steps P (.init SymState.empty (.call P.main.iden [])) ⟨sh, [⟨.v v⟩]⟩)
+    : ∃ σ', sh.last? = some σ' ∧ σ'.dom = [] := by
+  obtain ⟨σ', hl, hd⟩ :=
+    _root_.Tr_dom_eq P _ _ hP (by simp [RExp.varsBound]) (by simp [RExp.isSource]) h
+  exact ⟨
+    σ',
+    hl,
+    List.eq_nil_iff_forall_not_mem.mpr fun x hx => by simpa using (hd x).mpr hx
+  ⟩
 
 /-!
   ### Counterexamples
 
   Each of the hypotheses of `Tr_unique` on `e` and `σ` is necessary: (53) is false if any one of them is
-  dropped. (55) is false as stated.
+  dropped. The same holds for the hypotheses of `Tr_dom_eq` on `e`, and for its restriction to runs that
+  end with a single value.
 -/
 
 section Counterexamples
@@ -295,35 +325,69 @@ theorem not_Tr_unique_ref
   cases h with
   | some h => exact dang_ne _ h
 
-/-! #### (55): variables that stay in the state -/
+/-! #### (55) without `e.varsBound σ.dom` -/
 
-/-- (55) is false for `x = true` in the empty state: the assignment adds the unbound variable `x`. -/
+/--
+  (55) is false for `x = true` in the empty state: the assignment adds the unbound variable `x`. So
+  `Tr_dom_eq` needs `e.varsBound σ.dom`.
+-/
 theorem not_Tr_dom_eq_free
-    : ¬ ∀ sh,
-          .ofList sh ∈ TrLim P0 (.assign (.x "x") (.v (.b true))) σ0
-          → ∃ σ', sh.last? = some σ' ∧ ∀ x, x ∈ σ0.dom ↔ x ∈ σ'.dom := by
+    : ¬ ∀ (P : RProg) (e : RExp) (σ : SymState) (sh : SymTrace) (v : Val),
+          P.wf
+          → e.isSource
+          → Steps P (.init σ e) ⟨sh, [⟨.v v⟩]⟩
+          → ∃ σ', sh.last? = some σ' ∧ ∀ x, x ∈ σ.dom ↔ x ∈ σ'.dom := by
   intro h
+  have hP : P0.wf := by simp [RExp.unit, RExp.varsBound, RExp.isSource]
   have hs : StepN P0 1 (.init σ0 (.assign (.x "x") (.v (.b true))))
       ⟨[.state σ0, .state (σ0.insert "x" tt)], [⟨.unit⟩]⟩ := by
     refine ⟨_, .update (by decide) rfl (by decide) ?_ (by decide), rfl⟩
     rw [eval_eq_nextExp _ _ (by simp)]; simp [nextExp, evalBase]
-  obtain ⟨σ', hl, hd⟩ :=
-    h _ (.inl ⟨_, ⟨_, stepN_steps hs, final_value (by intro _ _ _ h; cases h)⟩, rfl⟩)
+  obtain ⟨σ', hl, hd⟩ := h _ _ _ _ _ hP (by simp [RExp.isSource]) (stepN_steps hs)
   cases hl
   exact absurd ((hd "x").mpr (by decide)) (by decide)
+
+/-! #### (55) without `e.isSource` -/
+
+/--
+  (55) is false for the block `{ () }` if its scope already contains the variable `a` of the state: rule
+  (40) drops `a`. So `Tr_dom_eq` needs `e.isSource`.
+-/
+theorem not_Tr_dom_eq_scope
+    : ¬ ∀ (P : RProg) (e : RExp) (σ : SymState) (sh : SymTrace) (v : Val),
+          P.wf
+          → e.varsBound σ.dom
+          → Steps P (.init σ e) ⟨sh, [⟨.v v⟩]⟩
+          → ∃ σ', sh.last? = some σ' ∧ ∀ x, x ∈ σ.dom ↔ x ∈ σ'.dom := by
+  intro h
+  have hP : P0.wf := by simp [RExp.unit, RExp.varsBound, RExp.isSource]
+  have hs : StepN P0 1 (.init u1 (.block [] .unit ["a"])) ⟨[.state u1, .state σ0], [⟨.unit⟩]⟩ := by
+    refine ⟨_, .update (by decide) rfl (by decide) ?_ (by decide), rfl⟩
+    rw [eval_eq_nextExp _ _ (by simp [RExp.unit])]; simp [nextExp, evalBase, RExp.unit]
+  obtain ⟨σ', hl, hd⟩ := h _ _ _ _ _ hP (by simp [RExp.varsBound, RExp.unit]) (stepN_steps hs)
+  cases hl
+  exact absurd ((hd "a").mp (by decide)) (by decide)
+
+/-! #### (55) for traces that end without a value -/
 
 private abbrev i0 : CId := ⟨0⟩
 private abbrev P1 : RProg := .prog [.func "f" [] .panic] (.func "main" [] .unit)
 
 /--
   (55) is false for `{ let x = true; f() }` with `fn f() { panic!() }`: the panic removes the blocks of
-  `f`, but the caller still waits for the result, with `x` in its scope.
+  `f`, but the caller still waits for the result, with `x` in its scope. So `Tr_dom_eq` needs the
+  restriction to runs that end with a single value.
 -/
 theorem not_Tr_dom_eq_panic
-    : ¬ ∀ sh,
-          .ofList sh ∈ TrLim P1 (.block [.decl "x" (.v (.b true))] (.call "f" [])) σ0
-          → ∃ σ', sh.last? = some σ' ∧ ∀ x, x ∈ σ0.dom ↔ x ∈ σ'.dom := by
+    : ¬ ∀ (P : RProg) (e : RExp) (σ : SymState) (sh : SymTrace),
+          P.wf
+          → e.varsBound σ.dom
+          → e.isSource
+          → σ.refsBound
+          → sh ∈ Tr P e σ
+          → ∃ σ', sh.last? = some σ' ∧ ∀ x, x ∈ σ.dom ↔ x ∈ σ'.dom := by
   intro h
+  have hP : P1.wf := by simp [RExp.unit, RExp.varsBound, RExp.isSource]
   let t : SymTrace :=
     [
       .state σ0,
@@ -360,7 +424,8 @@ theorem not_Tr_dom_eq_panic
     | eval _ hr _ => exact absurd hr (by decide)
     | call _ _ h => obtain ⟨_, _, _, h⟩ := h.invoked; cases h
     | ret _ hr _ => cases hr
-  obtain ⟨σ', hl, hd⟩ := h _ (.inl ⟨_, ⟨_, stepN_steps hs, hf⟩, rfl⟩)
+  obtain ⟨σ', hl, hd⟩ := h _ _ _ _ hP (by simp [RExp.varsBound]) (by simp [RExp.isSource])
+    (by simp) ⟨_, stepN_steps hs, hf⟩
   cases hl
   exact absurd ((hd "a").mpr (by decide)) (by decide)
 
