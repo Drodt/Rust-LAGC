@@ -412,6 +412,7 @@ def evalFn (σ : SymState) (foo : RFunc) : Set ContTr :=
   {(SymTrace.invREvX σ foo.iden i Xs, ⟨foo.exp.renameAll (foo.par.zip Xs)⟩) |
     (i : CId) (Xs : List LVar) (_ : Xs.length == foo.par.length)
     (_ : Xs.all (¬σ.dom.contains ·))
+    (_ : Xs.Nodup)
   }
 
 section Examples
@@ -596,11 +597,11 @@ example
   ext c
   simp only [evalFn, Set.mem_ofPred_eq]
   constructor
-  · rintro ⟨i, Xs, hlen, hdom, rfl⟩
+  · rintro ⟨i, Xs, hlen, hdom, hnd, rfl⟩
     match Xs, hlen with
     | [X], _ => exact ⟨i, X, by simpa using hdom, rfl⟩
   · rintro ⟨i, X, hX, rfl⟩
-    exact ⟨i, [X], rfl, by simpa using hX, rfl⟩
+    exact ⟨i, [X], rfl, by simpa using hX, by simp, rfl⟩
 
 -- Example 3.7
 private abbrev r1 := eval σ0 (.assign (.x "b") (.v (.b false)))

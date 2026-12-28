@@ -13,6 +13,7 @@ import RustLAGC.Eval.Basic
 import RustLAGC.Eval.Old
 import RustLAGC.Eval.Lemmas
 import RustLAGC.Wf.Basic
+import RustLAGC.Compose.Basic
 
 open SVal
 open SymState
