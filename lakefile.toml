@@ -24,3 +24,4 @@ rev = "v1.0.7"
 
 [[lean_lib]]
 name = "RustLAGC"
+allowNonModules = true
