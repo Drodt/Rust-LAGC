@@ -286,12 +286,6 @@ structure Sim (xs : List LVar) (A : LVar → LVar → Prop) (B : BId → BId →
   lastEv : LastRel A B C sh.events.getLast? sh'.events.getLast?
   panic : .panicEv ∈ sh.events ↔ .panicEv ∈ sh'.events
 
-theorem forall₂_flip {R : α → β → Prop} {l l'} (h : List.Forall₂ R l l')
-    : List.Forall₂ (flip R) l' l := by
-  induction h with
-  | nil => exact .nil
-  | cons h _ ih => exact .cons h ih
-
 theorem forall₂_concat {R : α → β → Prop} {l : List α} {a : α} {l'}
     (h : List.Forall₂ R (l ++ [a]) l')
     : ∃ m b, l' = m ++ [b] ∧ List.Forall₂ R l m ∧ R a b := by

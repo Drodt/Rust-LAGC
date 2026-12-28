@@ -86,24 +86,24 @@ def nextExp (e : RExp) (stop : RExp → Bool) : RExp × HoleExp :=
       else
         let (e'', he) := nextExp e' RExp.isValue
         (e'', .not ∘ he)
-  | .block [] e' =>
+  | .block [] e' xs =>
       if e'.isValue then
-        (.block [] e', id)
+        (.block [] e' xs, id)
       else
         let (e'', he) := nextExp e' RExp.isValue
-        (e'', (.block [] ·) ∘ he)
-  | .block ((.decl x e) :: s) e' =>
+        (e'', (.block [] · xs) ∘ he)
+  | .block ((.decl x e) :: s) e' xs =>
       if e.isValue then
-        (.block ((.decl x e) :: s) e', id)
+        (.block ((.decl x e) :: s) e' xs, id)
       else
         let (e'', he) := nextExp e RExp.isValue
-        (e'', fun y => .block ((.decl x (he y)) :: s) e')
-  | .block ((.expr e1) :: s) e2 =>
+        (e'', fun y => .block ((.decl x (he y)) :: s) e' xs)
+  | .block ((.expr e1) :: s) e2 xs =>
       if e1.isValue then
-        (.block ((.expr e1) :: s) e2, id)
+        (.block ((.expr e1) :: s) e2 xs, id)
       else
         let (e'', he) := nextExp e1 RExp.isValue
-        (e'', fun x => .block ((.expr (he x)) :: s) e2)
+        (e'', fun x => .block ((.expr (he x)) :: s) e2 xs)
   | .ife e1 e2 e3 =>
       if e1.isValue then
         (.ife e1 e2 e3, id)
@@ -291,18 +291,19 @@ def evalBase (σ : SymState) (e : RExp) (used : BId → Bool := fun _ => false)
   | .not (.v (.b true)) => {(singleton σ, ⟨.v (.b false)⟩)}
   | .not (.v (.b false)) => {(singleton σ, ⟨.v (.b true)⟩)}
   | .not (.v _) => panic! "only boolean values are allowed"
-  -- (40)
-  | .block [] (.v vl) => {(singleton σ, ⟨.v vl⟩)}
-  -- (37, 38) combined
-  | .block (.decl x (.v vl) :: s) e2 =>
+  -- (40), but it does not drop the variables `xs` from the state yet
+  | .block [] (.v vl) _ => {(singleton σ, ⟨.v vl⟩)}
+  -- (37, 38) combined. The declaration does not bind the variables in `xs`, so they are not renamed. In
+  -- the paper, the renaming also covers them. This makes no difference, because their names were fresh
+  | .block (.decl x (.v vl) :: s) e2 xs =>
       {(
         [TraceElem.state σ, TraceElem.state (σ.insert x' (.val vl))],
-        ⟨(RExp.block s e2).rename x x'⟩
+        ⟨.block (s.map (RStmt.rename · x x')) (e2.rename x x') (xs ++ [x'])⟩
       ) |
         (x' : RVar) (_ : x' ∉ σ.dom ∧ x' ∉ (RExp.block s e2).declVars)
       }
   -- (39)
-  | .block (.expr (.v _) :: s) e2 => {(singleton σ, ⟨.block s e2⟩)}
+  | .block (.expr (.v _) :: s) e2 xs => {(singleton σ, ⟨.block s e2 xs⟩)}
   -- (14)
   | .refS (.x y) =>
       {(singleton σ, ⟨.v (.refS (Place.pV y) b)⟩) |
@@ -767,21 +768,21 @@ private abbrev incLoop (i : RVar) : RExp := .loop "l" (incBody i)
 example (σ : SymState) (h : "j" ∉ σ.dom)
     : (
         [.state σ, .state (σ.insert "j" (.val (.z 0)))],
-        (⟨.block [] (incLoop "j")⟩ : ContMarker)
+        (⟨.block [] (incLoop "j") ["j"]⟩ : ContMarker)
       )
       ∈ eval σ (.block [.decl "i" (.v (.z 0))] (incLoop "i")) := by
   rw [eval]; simp only [nextExp]; simp [evalBase]
-  exact ⟨"j", ⟨by simpa using h, by simp [RExp.declVars]⟩, by simp [RExp.rename]⟩
+  exact ⟨⟨by simpa using h, by simp [RExp.declVars]⟩, by simp [RExp.rename]⟩
 
 example (σ : SymState)
-    : eval σ (.block [] (incLoop "j"))
-      = {(singleton σ, ⟨.block [] (.lframe "l" (incBody "j") (incBody "j"))⟩)} := by
+    : eval σ (.block [] (incLoop "j") ["j"])
+      = {(singleton σ, ⟨.block [] (.lframe "l" (incBody "j") (incBody "j")) ["j"]⟩)} := by
   rw [eval]; simp [nextExp]
   rw [eval]; simp [nextExp, evalBase]
 
 example (σ : SymState) (vl : Val)
-    : eval σ (.block [] (.lframe "l" (incBody "j") (.v vl)))
-      = {(singleton σ, ⟨.block [] (incLoop "j")⟩)} := by
+    : eval σ (.block [] (.lframe "l" (incBody "j") (.v vl)) ["j"])
+      = {(singleton σ, ⟨.block [] (incLoop "j") ["j"]⟩)} := by
   rw [eval]; simp [nextExp]
   rw [eval]; simp [nextExp, evalBase]
 

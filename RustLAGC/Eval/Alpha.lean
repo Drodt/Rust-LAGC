@@ -46,6 +46,12 @@ theorem flip_upd (R : α → β → Prop) (x : α) (y : β)
   simp only [flip, upd, eq_iff_iff]
   tauto
 
+theorem forall₂_flip {R : α → β → Prop} {l l'} (h : List.Forall₂ R l l')
+    : List.Forall₂ (flip R) l' l := by
+  induction h with
+  | nil => exact .nil
+  | cons h _ ih => exact .cons h ih
+
 /-! ### Values -/
 
 @[simp]
@@ -197,6 +203,10 @@ def updSame (R : LVar → LVar → Prop) (xs : List LVar) (u v : LVar) : Prop :=
   Two expressions are equal up to names: values are related by `V`, call identifiers by `C`, free
   variables by `R`, and bound variables if they belong to related declarations.
 
+  The scope `xs` of a block contains variables of the state, so they are related like free variables, even
+  if the block declares a variable of the same name later on. Hence the last premise of `expr` and `decl`
+  is about the rest of the block without its scope, see `Alpha.withScope`.
+
   Patterns are equal, because evaluation never renames them in an expression.
 -/
 inductive Alpha (V : Val → Val → Prop) (C : CId → CId → Prop)
@@ -232,14 +242,16 @@ inductive Alpha (V : Val → Val → Prop) (C : CId → CId → Prop)
     : Alpha V C R (.e (.tuple es)) (.e (.tuple es'))
   | call (h : Alpha V C R (.es es) (.es es'))
     : Alpha V C R (.e (.call f es)) (.e (.call f es'))
-  | block (h : Alpha V C R (.e e) (.e e'))
-    : Alpha V C R (.e (.block [] e)) (.e (.block [] e'))
-  | expr (h1 : Alpha V C R (.e e1) (.e e1'))
+  | block (hx : List.Forall₂ R xs xs') (h : Alpha V C R (.e e) (.e e'))
+    : Alpha V C R (.e (.block [] e xs)) (.e (.block [] e' xs'))
+  | expr (hx : List.Forall₂ R xs xs') (h1 : Alpha V C R (.e e1) (.e e1'))
     (h2 : Alpha V C R (.e (.block s e)) (.e (.block s' e')))
-    : Alpha V C R (.e (.block (.expr e1 :: s) e)) (.e (.block (.expr e1' :: s') e'))
-  | decl (h1 : Alpha V C R (.e e1) (.e e1'))
+    : Alpha V C R (.e (.block (.expr e1 :: s) e xs))
+        (.e (.block (.expr e1' :: s') e' xs'))
+  | decl (hx : List.Forall₂ R xs xs') (h1 : Alpha V C R (.e e1) (.e e1'))
     (h2 : Alpha V C (upd R x y) (.e (.block s e)) (.e (.block s' e')))
-    : Alpha V C R (.e (.block (.decl x e1 :: s) e)) (.e (.block (.decl y e1' :: s') e'))
+    : Alpha V C R (.e (.block (.decl x e1 :: s) e xs))
+        (.e (.block (.decl y e1' :: s') e' xs'))
   | mtch (h1 : Alpha V C R (.e e) (.e e')) (h2 : Alpha V C R (.arms as) (.arms as'))
     : Alpha V C R (.e (.mtch e as)) (.e (.mtch e' as'))
   | nil : Alpha V C R (.es []) (.es [])
@@ -286,7 +298,7 @@ theorem Alpha.mono {V V' : Val → Val → Prop} {C C' : CId → CId → Prop} {
   | nil => exact .nil
   | noArms => exact .noArms
   | not _ ih | refS _ ih | refM _ ih | ret _ ih | loop _ ih | brk _ ih | enumerate _ ih
-  | tplField _ ih | arr _ ih | tuple _ ih | call _ ih | block _ ih =>
+  | tplField _ ih | arr _ ih | tuple _ ih | call _ ih =>
       constructor
       refine ih hR fun v w h h1 h2 => hV v w h (fun b hb => ?_) (fun b hb => ?_)
       · have := h1 b hb; simpa [Syn.containsBId, RExp.containsBId] using this
@@ -300,14 +312,24 @@ theorem Alpha.mono {V V' : Val → Val → Prop} {C C' : CId → CId → Prop} {
       · refine ih3 hR fun v w h h1 h2 => hV v w h (fun b hb => ?_) (fun b hb => ?_) <;>
           simp [Syn.containsBId, RExp.containsBId] at h1 h2 ⊢ <;> simp [*]
   | op _ _ ih1 ih2 | assign _ _ ih1 ih2 | index _ _ ih1 ih2 | lframe _ _ ih1 ih2
-  | expr _ _ ih1 ih2 | mtch _ _ ih1 ih2 | cons _ _ ih1 ih2 =>
+  | mtch _ _ ih1 ih2 | cons _ _ ih1 ih2 =>
       constructor
       · refine ih1 hR fun v w h h1 h2 => hV v w h (fun b hb => ?_) (fun b hb => ?_) <;>
           simp [Syn.containsBId, RExp.containsBId] at h1 h2 ⊢ <;> simp [*]
       · refine ih2 hR fun v w h h1 h2 => hV v w h (fun b hb => ?_) (fun b hb => ?_) <;>
           simp [Syn.containsBId, RExp.containsBId] at h1 h2 ⊢ <;> grind
-  | decl _ _ ih1 ih2 =>
-      constructor
+  | block hx _ ih =>
+      refine .block (hx.imp hR) (ih hR fun v w h h1 h2 => hV v w h (fun b hb => ?_) (fun b hb => ?_))
+      · have := h1 b hb; simpa [Syn.containsBId, RExp.containsBId] using this
+      · have := h2 b hb; simpa [Syn.containsBId, RExp.containsBId] using this
+  | expr hx _ _ ih1 ih2 =>
+      refine .expr (hx.imp hR) ?_ ?_
+      · refine ih1 hR fun v w h h1 h2 => hV v w h (fun b hb => ?_) (fun b hb => ?_) <;>
+          simp [Syn.containsBId, RExp.containsBId] at h1 h2 ⊢ <;> simp [*]
+      · refine ih2 hR fun v w h h1 h2 => hV v w h (fun b hb => ?_) (fun b hb => ?_) <;>
+          simp [Syn.containsBId, RExp.containsBId] at h1 h2 ⊢ <;> grind
+  | decl hx _ _ ih1 ih2 =>
+      refine .decl (hx.imp hR) ?_ ?_
       · refine ih1 hR fun v w h h1 h2 => hV v w h (fun b hb => ?_) (fun b hb => ?_) <;>
           simp [Syn.containsBId, RExp.containsBId] at h1 h2 ⊢ <;> simp [*]
       · refine ih2 (upd_mono hR _ _) fun v w h h1 h2 =>
@@ -331,7 +353,9 @@ theorem Alpha.symm {V : Val → Val → Prop} {C : CId → CId → Prop} {R s t}
     (h : Alpha V C R s t)
     : Alpha (flip V) (flip C) (flip R) t s := by
   induction h with
-  | decl _ _ h1 h2 => rw [flip_upd] at h2; exact .decl h1 h2
+  | block hx _ h => exact .block (forall₂_flip hx) h
+  | expr hx _ _ h1 h2 => exact .expr (forall₂_flip hx) h1 h2
+  | decl hx _ _ h1 h2 => rw [flip_upd] at h2; exact .decl (forall₂_flip hx) h1 h2
   | arm hs ha _ _ h1 h2 => rw [flip_updSame] at h1; exact .arm hs ha h1 h2
   | _ => constructor <;> assumption
 
@@ -343,8 +367,9 @@ def Syn.declares : Syn → LVar → Prop
   | .es l, x => ∃ a ∈ l, x ∈ a.declVars
   | .arms l, x => ∃ a ∈ l, x ∈ a.pat.vars ∨ x ∈ a.body.declVars
 
-theorem mem_declVars_block {st : RStmt} {s : List RStmt} {e : RExp} {x : LVar}
-    : x ∈ (RExp.block (st :: s) e).declVars
+theorem mem_declVars_block {st : RStmt} {s : List RStmt} {e : RExp} {xs : List RVar}
+    {x : LVar}
+    : x ∈ (RExp.block (st :: s) e xs).declVars
       ↔ x ∈ st.declVars ∨ x ∈ (RExp.block s e).declVars := by
   simp [RExp.declVars]
   grind
@@ -352,6 +377,23 @@ theorem mem_declVars_block {st : RStmt} {s : List RStmt} {e : RExp} {x : LVar}
 theorem mem_declVars_arm {a : RArm} {x : LVar}
     : x ∈ a.declVars ↔ x ∈ a.pat.vars ∨ x ∈ a.body.declVars := by
   cases a; simp
+
+/-- The scope of a block can be exchanged. -/
+theorem Alpha.withScope {V : Val → Val → Prop} {C : CId → CId → Prop} {R s s' e e' ys ys'}
+    (h : Alpha V C R (.e (.block s e ys)) (.e (.block s' e' ys'))) {xs xs' : List RVar}
+    (hx : List.Forall₂ R xs xs')
+    : Alpha V C R (.e (.block s e xs)) (.e (.block s' e' xs')) := by
+  cases h with
+  | block _ h => exact .block hx h
+  | expr _ h1 h2 => exact .expr hx h1 h2
+  | decl _ h1 h2 => exact .decl hx h1 h2
+
+/-- Renaming the scope of a block, on the left side. -/
+theorem scope_rename_left {R S : LVar → LVar → Prop} {x X : LVar} {xs ys : List LVar}
+    (h : List.Forall₂ R xs ys) (hS : ∀ u v, R u v → S (if u = x then X else u) v)
+    : List.Forall₂ S (xs.map (fun z => if z = x then X else z)) ys := by
+  rw [List.forall₂_map_left_iff]
+  exact h.imp hS
 
 def Syn.rename (x X : LVar) : Syn → Syn
   | .e a => .e (a.rename x X)
@@ -379,11 +421,15 @@ theorem Alpha.rename_left {V : Val → Val → Prop} {C : CId → CId → Prop} 
       simp only [Syn.rename, RExp.rename, beq_iff_eq]
       split <;> simp_all <;> exact .x this
   | not _ ih | refS _ ih | refM _ ih | ret _ ih | loop _ ih | brk _ ih | enumerate _ ih
-  | tplField _ ih | arr _ ih | tuple _ ih | call _ ih | block _ ih =>
-      simp only [Syn.rename, RExp.rename, List.map_nil,
+  | tplField _ ih | arr _ ih | tuple _ ih | call _ ih =>
+      simp only [Syn.rename, RExp.rename,
         List.attach_map_val (f := (RExp.rename · x X))]
       constructor
       exact ih hS hX (by simpa [Syn.declares, RExp.declVars] using hd)
+  | block hx _ ih =>
+      simp only [Syn.rename, RExp.rename, List.map_nil]
+      exact .block (scope_rename_left hx hS)
+        (ih hS hX (by simpa [Syn.declares, RExp.declVars] using hd))
   | ife _ _ _ ih1 ih2 ih3 =>
       simp only [Syn.rename, RExp.rename]
       simp [Syn.declares, RExp.declVars] at hd ih1 ih2 ih3
@@ -395,18 +441,19 @@ theorem Alpha.rename_left {V : Val → Val → Prop} {C : CId → CId → Prop} 
       constructor
       · exact ih1 hS hX (by grind)
       · exact ih2 hS hX (by grind)
-  | expr _ _ ih1 ih2 =>
+  | expr hx _ _ ih1 ih2 =>
       simp only [Syn.declares, mem_declVars_block, RStmt.declVars, not_or] at hd ih1 ih2
       simp only [Syn.rename, RExp.rename, List.map_cons, RStmt.rename] at ih2 ⊢
-      exact .expr (ih1 hS hX hd.1) (ih2 hS hX hd.2)
-  | @decl _ _ _ a b _ _ _ _ _ _ ih1 ih2 =>
+      exact .expr (scope_rename_left hx hS) (ih1 hS hX hd.1) (ih2 hS hX hd.2)
+  | @decl _ _ _ _ _ a b _ _ _ _ hx _ _ ih1 ih2 =>
       simp only [Syn.declares, mem_declVars_block, RStmt.declVars, List.mem_cons, not_or]
         at hd ih1 ih2
       have := ih2 (S := upd S (if a = x then X else a) b)
         (by unfold upd; grind) (by unfold upd; grind) (by grind)
       simp only [Syn.rename, RExp.rename, List.map_cons, RStmt.rename, beq_iff_eq]
         at this ⊢
-      split <;> simp_all <;> exact .decl (ih1 hS hX) this
+      have hx := scope_rename_left hx hS
+      split <;> simp_all <;> exact .decl (List.forall₂_map_left_iff.mpr hx) (ih1 hS hX) this
   | @arm pat _ _ _ _ _ hs ha h1 _ ih1 ih2 =>
       simp only [Syn.declares, List.mem_cons, exists_eq_or_imp, not_or] at hd ih1 ih2
       simp only [Syn.rename, List.map_cons, RArm.rename]
@@ -426,9 +473,13 @@ theorem Alpha.declares_rename {V : Val → Val → Prop} {C : CId → CId → Pr
       try split at hy
       all_goals simp [Syn.declares, RExp.declVars] at hy
   | not _ ih | refS _ ih | refM _ ih | ret _ ih | loop _ ih | brk _ ih | enumerate _ ih
-  | tplField _ ih | arr _ ih | tuple _ ih | call _ ih | block _ ih =>
-      simp only [Syn.rename, RExp.rename, List.map_nil,
+  | tplField _ ih | arr _ ih | tuple _ ih | call _ ih =>
+      simp only [Syn.rename, RExp.rename,
         List.attach_map_val (f := (RExp.rename · x X))] at hy ih
+      simp only [Syn.declares, RExp.declVars] at hy ih ⊢
+      simpa using ih (by simpa using hy)
+  | block _ _ ih =>
+      simp only [Syn.rename, RExp.rename, List.map_nil] at hy ih
       simp only [Syn.declares, RExp.declVars] at hy ih ⊢
       simpa using ih (by simpa using hy)
   | ife _ _ _ ih1 ih2 ih3 =>
@@ -440,11 +491,11 @@ theorem Alpha.declares_rename {V : Val → Val → Prop} {C : CId → CId → Pr
       simp only [Syn.rename, RExp.rename, List.map_cons] at hy ih1 ih2
       simp [Syn.declares, RExp.declVars, mem_declVars_arm] at hy ih1 ih2 ⊢
       grind
-  | expr _ _ ih1 ih2 =>
+  | expr _ _ _ ih1 ih2 =>
       simp only [Syn.rename, RExp.rename, List.map_cons, RStmt.rename, Syn.declares,
         mem_declVars_block, RStmt.declVars] at hy ih1 ih2 ⊢
       grind
-  | decl _ _ ih1 ih2 =>
+  | decl _ _ _ ih1 ih2 =>
       simp only [Syn.rename, RExp.rename, List.map_cons, RStmt.rename, beq_iff_eq]
         at hy ih1 ih2
       split at hy <;>
@@ -527,8 +578,15 @@ theorem Alpha.of_source {V : Val → Val → Prop} {C : CId → CId → Prop}
   case case19 ih => exact .arr (hes _ _ fun e he => ih e he (h e he) (hs e he) R hR)
   case case20 ih => exact .tuple (hes _ _ fun e he => ih e he (h e he) (hs e he) R hR)
   case case21 ih => exact .call (hes _ _ fun e he => ih e he (h e he) (hs e he) R hR)
+  case case22 ih =>
+    obtain rfl := List.isEmpty_iff.mp hs.1
+    exact .block .nil (ih h hs.2 R hR)
+  case case24 ih1 ih2 =>
+    obtain rfl := List.isEmpty_iff.mp hs.1.1
+    exact .expr .nil (ih1 h.1 hs.1.2 R hR) (ih2 h.2 hs.2 R hR)
   case case23 ih1 ih2 =>
-    refine .decl (ih1 h.1 hs.1 R hR) (ih2 h.2 hs.2 _ fun x hx => ?_)
+    obtain rfl := List.isEmpty_iff.mp hs.1.1
+    refine .decl .nil (ih1 h.1 hs.1.2 R hR) (ih2 h.2 hs.2 _ fun x hx => ?_)
     unfold upd; grind
   case case25 ih1 ih2 =>
     refine .mtch (ih1 h.1 hs.1 R hR) (harms _ _ fun ⟨p, b⟩ ha => ?_)

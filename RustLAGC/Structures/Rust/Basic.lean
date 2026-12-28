@@ -117,7 +117,9 @@ mutual
     | ret : RExp → RExp
     -- struct
     | enumerate : RExp → Nat → RExp
-    | block : List RStmt → RExp → RExp
+    -- scoped block `{scope ≬ s e}` (Sec. 3.1.8): `scope` are the variables that the block has declared so
+    -- far. It is empty in a source program, and grows when evaluation reaches a declaration.
+    | block (s : List RStmt) (e : RExp) (scope : List RVar := []) : RExp
     | ife : RExp → RExp → RExp → RExp
     | loop : Label → RExp → RExp
     | panic : RExp
@@ -159,8 +161,9 @@ mutual
     | .not e, _ => "!" ++ RExp.reprPrec e max_prec
     | .refS e, _ => "&" ++ RExp.reprPrec e max_prec
     | .refM e, _ => "&mut " ++ RExp.reprPrec e max_prec
-    | .block s e, _ =>
+    | .block s e xs, _ =>
         "{"
+        ++ (if xs.isEmpty then "" else ", ".intercalate xs ++ " ≬ ")
         ++ (Format.joinSep (s.map (RStmt.reprPrec · 0)) (";" ++ Format.line))
         ++ RExp.reprPrec e max_prec
         ++ "}"
@@ -257,7 +260,9 @@ def RExp.induction {motive : RExp -> Sort v}
     (v : ∀ val : Val, motive (RExp.v val))
     (pv : ∀ y : RVar, motive (RExp.x y))
     (not : ∀ e : RExp, motive e → motive (RExp.not e))
-    (block : ∀ s : List RStmt, ∀ e : RExp, motive e → motive (RExp.block s e))
+    (block
+      : ∀ s : List RStmt,
+        ∀ e : RExp, ∀ scope : List RVar, motive e → motive (RExp.block s e scope))
     (op : ∀ op' : ROp, ∀ e1 e2 : RExp, motive e1 → motive e2 → motive (RExp.op e1 op' e2))
     (ife
       : ∀ e1 e2 e3 : RExp, motive e1 → motive e2 → motive e3 → motive (RExp.ife e1 e2 e3))
@@ -291,8 +296,8 @@ def RExp.induction {motive : RExp -> Sort v}
       not e'
         (@induction motive v pv not block op ife loop lframe panic tuple arr call refS
           refM assign index enumerate get ret brk cont tplField mtch e')
-  | .block s e' =>
-      block s e'
+  | .block s e' xs =>
+      block s e' xs
         (@induction motive v pv not block op ife loop lframe panic tuple arr call refS
           refM assign index enumerate get ret brk cont tplField mtch e')
   | .refS e' =>
@@ -460,7 +465,7 @@ mutual
     | .refM e' => .refM e'.normalize
     | .assign e1 e2 => .assign e1.normalize e2.normalize
     | .panic => .panic
-    | .block s e => .block (s.map RStmt.normalize) e.normalize
+    | .block s e xs => .block (s.map RStmt.normalize) e.normalize xs
     | .index e1 e2 => .index e1.normalize e2.normalize
     | .enumerate e1 n => .enumerate e1.normalize n
     | .call foo es =>
@@ -502,7 +507,9 @@ mutual
     | .arr es, x, y =>
         let es' := es.attach.map (fun ⟨e, _⟩ => e.rename x y)
         .arr es'
-    | .block s e2, x, y => .block (s.map (RStmt.rename · x y)) (e2.rename x y)
+    | .block s e2 xs, x, y =>
+        .block (s.map (RStmt.rename · x y)) (e2.rename x y)
+          (xs.map (fun z => if z = x then y else z))
     | .index e1 e2, x, y => .index (e1.rename x y) (e2.rename x y)
     | .enumerate e' n, x, y => .enumerate (e'.rename x y) n
     | .call foo es, x, y => .call foo (es.attach.map (fun ⟨e, _⟩ => e.rename x y))
@@ -553,7 +560,7 @@ mutual
     | .panic => true
     | .loop _ e => e.wf
     | .lframe _ body e => body.wf ∧ e.wf
-    | .block s e => s.attach.all (fun ⟨st, _⟩ => st.wf) ∧ e.wf
+    | .block s e _ => s.attach.all (fun ⟨st, _⟩ => st.wf) ∧ e.wf
     | .index e1 e2 => e1.wf ∧ e2.wf
     | .enumerate e' _ => e'.wf
     | .call _ es => es.attach.all (fun ⟨e, _⟩ => e.wf)
@@ -585,10 +592,11 @@ def RExp.varsBound (e : RExp) (bs : List RVar) : Bool :=
       e1.varsBound bs && e2.varsBound bs
   | .ife e1 e2 e3 => e1.varsBound bs && e2.varsBound bs && e3.varsBound bs
   | .arr es | .tuple es | .call _ es => es.attach.all (fun ⟨e, _⟩ => e.varsBound bs)
-  | .block [] e => e.varsBound bs
+  | .block [] e _ => e.varsBound bs
   -- `y` is not bound in its own initial value
-  | .block (.decl y e1 :: s) e => e1.varsBound bs && (RExp.block s e).varsBound (y :: bs)
-  | .block (.expr e1 :: s) e => e1.varsBound bs && (RExp.block s e).varsBound bs
+  | .block (.decl y e1 :: s) e _ =>
+      e1.varsBound bs && (RExp.block s e).varsBound (y :: bs)
+  | .block (.expr e1 :: s) e _ => e1.varsBound bs && (RExp.block s e).varsBound bs
   | .mtch e arms =>
       e.varsBound bs
       && arms.attach.all
@@ -611,7 +619,8 @@ def RPat.isSource : RPat → Bool
 /--
   The expression can be written in a source program: it contains no reference values, neither in
   expressions nor in patterns, and no `?i`. Evaluation introduces both with arbitrary identifiers, so a
-  fixed one could tell apart runs that only differ in this choice.
+  fixed one could tell apart runs that only differ in this choice. Its blocks have not declared any
+  variables yet.
 
   This is not a part of `RExp.wf`, because it does not hold during evaluation: `&x` evaluates to a
   reference value, and a call to `?i`.
@@ -633,9 +642,9 @@ def RExp.isSource (e : RExp) : Bool :=
       e1.isSource && e2.isSource
   | .ife e1 e2 e3 => e1.isSource && e2.isSource && e3.isSource
   | .arr es | .tuple es | .call _ es => es.attach.all (fun ⟨e, _⟩ => e.isSource)
-  | .block [] e => e.isSource
-  | .block (.decl _ e1 :: s) e | .block (.expr e1 :: s) e =>
-      e1.isSource && (RExp.block s e).isSource
+  | .block [] e xs => xs.isEmpty && e.isSource
+  | .block (.decl _ e1 :: s) e xs | .block (.expr e1 :: s) e xs =>
+      xs.isEmpty && e1.isSource && (RExp.block s e).isSource
   | .mtch e arms =>
       e.isSource
       && arms.attach.all (fun ⟨⟨pat, body⟩, _⟩ => pat.isSource && body.isSource)
@@ -670,8 +679,8 @@ def RExp.containsBId (e : RExp) (b : BId) : Bool :=
       e1.containsBId b || e2.containsBId b
   | .ife e1 e2 e3 => e1.containsBId b || e2.containsBId b || e3.containsBId b
   | .arr es | .tuple es | .call _ es => es.attach.any (fun ⟨e, _⟩ => e.containsBId b)
-  | .block [] e => e.containsBId b
-  | .block (.decl _ e1 :: s) e | .block (.expr e1 :: s) e =>
+  | .block [] e _ => e.containsBId b
+  | .block (.decl _ e1 :: s) e _ | .block (.expr e1 :: s) e _ =>
       e1.containsBId b || (RExp.block s e).containsBId b
   | .mtch e arms =>
       e.containsBId b
@@ -719,7 +728,7 @@ mutual
     | .not e => e.getLoops
     | .op e1 _ e2 => e1.getLoops ++ e2.getLoops
     | .ife e1 e2 e3 => e1.getLoops ++ e2.getLoops ++ e3.getLoops
-    | .block s e => s.attach.flatMap (fun ⟨x,_⟩ => x.getLoops) ++ e.getLoops
+    | .block s e _ => s.attach.flatMap (fun ⟨x,_⟩ => x.getLoops) ++ e.getLoops
     | .refS e => e.getLoops
     | .refM e => e.getLoops
     | .panic => []
@@ -753,7 +762,7 @@ mutual
     | .not e => e.declVars
     | .op e1 _ e2 => e1.declVars ++ e2.declVars
     | .ife e1 e2 e3 => e1.declVars ++ e2.declVars ++ e3.declVars
-    | .block s e => s.attach.flatMap (fun ⟨x,_⟩ => x.declVars) ++ e.declVars
+    | .block s e _ => s.attach.flatMap (fun ⟨x,_⟩ => x.declVars) ++ e.declVars
     | .refS e => e.declVars
     | .refM e => e.declVars
     | .index e1 e2 => e1.declVars ++ e2.declVars

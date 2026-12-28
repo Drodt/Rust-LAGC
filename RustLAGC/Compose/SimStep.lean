@@ -30,7 +30,7 @@ theorem Alpha.finite_bids {V : Val → Val → Prop} {C : CId → CId → Prop}
   | x | get | panic | cont | nil | noArms =>
       exact ⟨[], by simp [Syn.containsBId, RExp.containsBId]⟩
   | not _ ih | refS _ ih | refM _ ih | ret _ ih | loop _ ih | brk _ ih | enumerate _ ih
-  | tplField _ ih | arr _ ih | tuple _ ih | call _ ih | block _ ih =>
+  | tplField _ ih | arr _ ih | tuple _ ih | call _ ih | block _ _ ih =>
       obtain ⟨L, h⟩ := ih
       exact ⟨L, by simpa [Syn.containsBId, RExp.containsBId] using h⟩
   | ife _ _ _ ih1 ih2 ih3 =>
@@ -47,7 +47,7 @@ theorem Alpha.finite_bids {V : Val → Val → Prop} {C : CId → CId → Prop}
       obtain ⟨⟨⟨p, a⟩, ha⟩, _, hb⟩ := List.any_eq_true.mp hb
       exact ⟨⟨p, a⟩, ha, by simpa using hb⟩
   | op _ _ ih1 ih2 | assign _ _ ih1 ih2 | index _ _ ih1 ih2 | lframe _ _ ih1 ih2
-  | expr _ _ ih1 ih2 | decl _ _ ih1 ih2 | cons _ _ ih1 ih2 =>
+  | expr _ _ _ ih1 ih2 | decl _ _ _ ih1 ih2 | cons _ _ ih1 ih2 =>
       obtain ⟨L1, h1⟩ := ih1
       obtain ⟨L2, h2⟩ := ih2
       exact ⟨L1 ++ L2, by simp [Syn.containsBId, RExp.containsBId] at *; grind⟩

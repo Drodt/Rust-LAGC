@@ -35,20 +35,20 @@ def evalOld (σ : SymState) (e : RExp) (used : BId → Bool := fun _ => false)
   | .not (.v _) => panic! "only boolean values are allowed"
   | .not e' => replaceCont (evalOld σ e' used) .not
   -- block
-  | .block [] (.v vl) => {(singleton σ, ⟨.v vl⟩)}
-  | .block [] e2 => replaceCont (evalOld σ e2 used) (.block [] ·)
-  | .block (.decl x (.v vl) :: s) e2 =>
+  | .block [] (.v vl) _ => {(singleton σ, ⟨.v vl⟩)}
+  | .block [] e2 xs => replaceCont (evalOld σ e2 used) (.block [] · xs)
+  | .block (.decl x (.v vl) :: s) e2 xs =>
       {(
         [TraceElem.state σ, TraceElem.state (σ.insert x' (.val vl))],
-        ⟨(RExp.block s e2).rename x x'⟩
+        ⟨.block (s.map (RStmt.rename · x x')) (e2.rename x x') (xs ++ [x'])⟩
       ) |
         (x' : RVar) (_ : x' ∉ σ.dom ∧ x' ∉ (RExp.block s e2).declVars)
       }
-  | .block (.decl x e :: s) e2 =>
-      replaceCont (evalOld σ e used) (fun y => .block (.decl x y :: s) e2)
-  | .block (.expr (.v _) :: s) e2 => {(singleton σ, ⟨.block s e2⟩)}
-  | .block (.expr e1 :: s) e2 =>
-      replaceCont (evalOld σ e1 used) (fun x => .block (.expr x :: s) e2)
+  | .block (.decl x e :: s) e2 xs =>
+      replaceCont (evalOld σ e used) (fun y => .block (.decl x y :: s) e2 xs)
+  | .block (.expr (.v _) :: s) e2 xs => {(singleton σ, ⟨.block s e2 xs⟩)}
+  | .block (.expr e1 :: s) e2 xs =>
+      replaceCont (evalOld σ e1 used) (fun x => .block (.expr x :: s) e2 xs)
   -- ref s
   | .refS (.x y) =>
       {(singleton σ, ⟨.v (.refS (Place.pV y) b)⟩) |

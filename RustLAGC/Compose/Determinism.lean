@@ -134,10 +134,10 @@ private theorem free_mem (X : LVar) (b : Bool)
     (h : X = "a" ∧ b = false ∨ X = "y" ∧ b = true)
     : .ofList [.state σ0, .event (σ0.insert X tt) (.retEv (.b b)) (σ0.insert X tt)]
       ∈ TrLim P0 eFree σ0 := by
-  refine .inl ⟨_, ⟨[⟨.block [] .unit⟩], stepN_steps (n := 3) ?_, ?_⟩, rfl⟩
-  · refine ⟨⟨[.state σ0, .state (σ0.insert X tt)], [⟨.block [] (.ret (.x "y"))⟩]⟩,
+  refine .inl ⟨_, ⟨[⟨.block [] .unit [X]⟩], stepN_steps (n := 3) ?_, ?_⟩, rfl⟩
+  · refine ⟨⟨[.state σ0, .state (σ0.insert X tt)], [⟨.block [] (.ret (.x "y")) [X]⟩]⟩,
         .update (σ := σ0) (by decide) rfl (by decide) ?_ ?_,
-      ⟨_, [⟨.block [] (.ret (.v (.b b)))⟩]⟩, .silent (σ := σ0.insert X tt) ?_ rfl rfl ?_,
+      ⟨_, [⟨.block [] (.ret (.v (.b b))) [X]⟩]⟩, .silent (σ := σ0.insert X tt) ?_ rfl rfl ?_,
       _, .eval (σ := σ0.insert X tt) rfl rfl
         ⟨[.event (σ0.insert X tt) (.retEv (.b b)) (σ0.insert X tt)], .empty, ?_, ?_, ?_, ?_⟩, rfl⟩
     · refine mem_eval_self (by simp [nextExp]) ?_
@@ -180,7 +180,7 @@ private theorem dang_mem (X : LVar) (hX : X = "a" ∨ X = "c")
       ∈ TrLim P0 (.block [.decl "x" (.v (.b true))] .unit) d0 := by
   have hw : wf [.state d0, .state (d0.insert X tt)] := by rcases hX with rfl | rfl <;> decide
   refine .inl ⟨_, ⟨[⟨.unit⟩], stepN_steps (n := 2) ?_, final_value ?_⟩, rfl⟩
-  · refine ⟨⟨_, [⟨.block [] .unit⟩]⟩, .update (σ := d0) (by decide) rfl rfl ?_ hw,
+  · refine ⟨⟨_, [⟨.block [] .unit [X]⟩]⟩, .update (σ := d0) (by decide) rfl rfl ?_ hw,
       _, .silent (σ := d0.insert X tt) hw rfl rfl ?_, rfl⟩
     · refine mem_eval_self (by simp [nextExp]) ?_
       simp only [evalBase]
@@ -241,9 +241,9 @@ private theorem lit_mem (X : LVar) (hX : X = "a" ∨ X = "c")
   refine .inl ⟨_, ⟨[⟨.unit⟩], stepN_steps (n := 3) ?_, final_value ?_⟩, rfl⟩
   · refine ⟨
       ⟨[.state s0, .state (s0.insert X tt)],
-        [⟨.block [] (.assign (.x "r") (.v (.refS (.pV "a") ⟨"0"⟩)))⟩]⟩,
+        [⟨.block [] (.assign (.x "r") (.v (.refS (.pV "a") ⟨"0"⟩))) [X]⟩]⟩,
       .update (σ := s0) (by decide) rfl rfl ?_ ?_,
-      ⟨[.state s0, .state (s0.insert X tt), .state (d0.insert X tt)], [⟨.block [] .unit⟩]⟩,
+      ⟨[.state s0, .state (s0.insert X tt), .state (d0.insert X tt)], [⟨.block [] .unit [X]⟩]⟩,
       .update (σ := s0.insert X tt) ?_ rfl rfl ?_ hw,
       _,
       .silent (σ := d0.insert X tt) hw rfl rfl ?_,
@@ -341,8 +341,8 @@ theorem not_Tr_dom_eq_panic
           → ∃ σ', sh.last? = some σ' ∧ ∀ x, x ∈ σ0.dom ↔ x ∈ σ'.dom := by
   intro h
   have hs : StepN P0 2 (.init σ0 (.block [.decl "x" (.v (.b true))] .panic))
-      ⟨[.state σ0, .event u1 .panicEv u1], [⟨.block [] (.v (.tuple []))⟩]⟩ := by
-    refine ⟨⟨[.state σ0, .state u1], [⟨.block [] .panic⟩]⟩,
+      ⟨[.state σ0, .event u1 .panicEv u1], [⟨.block [] (.v (.tuple [])) ["a"]⟩]⟩ := by
+    refine ⟨⟨[.state σ0, .state u1], [⟨.block [] .panic ["a"]⟩]⟩,
         .update (by decide) rfl (by decide) ?_ (by decide),
       _, .eval (σ := u1) rfl (by decide)
         ⟨[.event u1 .panicEv u1], .empty, ?_, by decide, rfl, by decide⟩, rfl⟩
@@ -352,7 +352,7 @@ theorem not_Tr_dom_eq_panic
     · rw [eval_eq_nextExp _ _ (by simp)]; simp [nextExp, evalBase]
   have hf
       : Final P0
-          ⟨[.state σ0, .event u1 .panicEv u1], [⟨.block [] (.v (.tuple []))⟩]⟩ := by
+          ⟨[.state σ0, .event u1 .panicEv u1], [⟨.block [] (.v (.tuple [])) ["a"]⟩]⟩ := by
     intro d hd
     cases hd with
     | eval _ hr _ => exact absurd hr (by decide)

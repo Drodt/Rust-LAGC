@@ -128,28 +128,31 @@ theorem nextExp_rel {e e' : RExp} (h : Alpha V C R (.e e) (.e e')) (stop : RExp 
       · exact ctx_self (by constructor; exact h1)
       · exact ctx_sub (ih (by simp) h1 _ fun _ _ h => h.isPlace_eq) (next_lt _ (by simp))
           (next_lt _ (by simp)) (fun _ _ hm => by constructor; exact hm)
-  | block h1 =>
+  | @block _ xs xs' _ _ hx h1 =>
       rw [nextExp, nextExp, hv _ _ h1]
       split
-      · exact ctx_self (.block h1)
-      · exact ctx_sub (ih (by simp) h1 _ hv) (next_lt _ (by simp)) (next_lt _ (by simp))
-          (f := (.block [] ·)) (f' := (.block [] ·)) (fun _ _ hm => .block hm)
-  | @expr _ e1 e1' s e s' e' h1 h2 =>
-      rw [nextExp, nextExp, hv _ _ h1]
-      split
-      · exact ctx_self (.expr h1 h2)
+      · exact ctx_self (.block hx h1)
       · exact ctx_sub (ih (by simp; omega) h1 _ hv) (next_lt _ (by simp; omega))
           (next_lt _ (by simp; omega))
-          (f := fun y => .block (.expr y :: s) e) (f' := fun y => .block (.expr y :: s') e')
-          (fun _ _ hm => .expr hm h2)
-  | @decl _ e1 e1' x y s e s' e' h1 h2 =>
+          (f := (.block [] · xs)) (f' := (.block [] · xs')) (fun _ _ hm => .block hx hm)
+  | @expr _ xs xs' e1 e1' s e s' e' hx h1 h2 =>
       rw [nextExp, nextExp, hv _ _ h1]
       split
-      · exact ctx_self (.decl h1 h2)
+      · exact ctx_self (.expr hx h1 h2)
       · exact ctx_sub (ih (by simp; omega) h1 _ hv) (next_lt _ (by simp; omega))
           (next_lt _ (by simp; omega))
-          (f := fun z => .block (.decl x z :: s) e) (f' := fun z => .block (.decl y z :: s') e')
-          (fun _ _ hm => .decl hm h2)
+          (f := fun y => .block (.expr y :: s) e xs)
+          (f' := fun y => .block (.expr y :: s') e' xs')
+          (fun _ _ hm => .expr hx hm h2)
+  | @decl _ xs xs' e1 e1' x y s e s' e' hx h1 h2 =>
+      rw [nextExp, nextExp, hv _ _ h1]
+      split
+      · exact ctx_self (.decl hx h1 h2)
+      · exact ctx_sub (ih (by simp; omega) h1 _ hv) (next_lt _ (by simp; omega))
+          (next_lt _ (by simp; omega))
+          (f := fun z => .block (.decl x z :: s) e xs)
+          (f' := fun z => .block (.decl y z :: s') e' xs')
+          (fun _ _ hm => .decl hx hm h2)
   | ife h1 h2 h3 =>
       rw [nextExp, nextExp, hv _ _ h1]
       split

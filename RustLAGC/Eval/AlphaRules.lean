@@ -455,17 +455,17 @@ theorem evalBase_rel (hA : Inj A) (hB : Inj B) (hσ : StRel A B σ σ') {e e' : 
             exact .borrow hb hc (.v ⟨h1, .inl ⟨rfl, rfl⟩⟩)
         ⟩
       all_goals exact .of_empty rfl
-  | @block _ a a' h1 =>
+  | @block _ _ _ a a' _ h1 =>
       rcases h1.value_cases with ⟨v, v', rfl, rfl, hv⟩ | h1
       · exact .silent (.v hv)
       · refine .of_empty ?_
         cases a <;> first | rfl | simp at h1
-  | @expr _ a a' s e s' e' h1 h2 =>
+  | @expr _ _ _ a a' s e s' e' hx h1 h2 =>
       rcases h1.value_cases with ⟨v, v', rfl, rfl, hv⟩ | h1
-      · exact .silent h2
+      · exact .silent (h2.withScope hx)
       · refine .of_empty ?_
         cases a <;> first | rfl | simp at h1
-  | @decl _ e1 e1' x y s e s' e' h1 h2 =>
+  | @decl _ _ _ e1 e1' x y s e s' e' hx h1 h2 =>
       rcases h1.value_cases with ⟨v, v', rfl, rfl, hv⟩ | h1
       · rintro _ ⟨X, hX, rfl⟩
         constructor
@@ -481,8 +481,11 @@ theorem evalBase_rel (hA : Inj A) (hB : Inj B) (hσ : StRel A B σ σ') {e e' : 
           have hY' : ∀ u, ¬ A u Y := fun u hu => hY.1 (hσ.mem_right hu)
           refine .update (hA.upd X Y) (upd_of_fresh hX' hY') (hσ.insert_fresh hX.1 hY.1 hv)
             (SymState.insert_isConcrete X v) (SymState.insert_isConcrete Y v') ?_
-          refine (h2.rename_both hX' hY' hX.2 hY.2).mono (fun _ _ h => h) (fun _ _ h => h) ?_
-          exact fun _ _ h _ _ => h.mono (upd_of_fresh hX' hY') fun _ _ h _ _ => h
+          have h3 := (h2.rename_both hX' hY' hX.2 hY.2).mono (fun _ _ h => h) (fun _ _ h => h)
+            fun _ _ h _ _ => h.mono (B' := B) (upd_of_fresh hX' hY') fun _ _ h _ _ => h
+          simp only [RExp.rename, List.map_nil] at h3
+          exact h3.withScope
+            (List.rel_append (hx.imp (upd_of_fresh hX' hY')) (.cons (.inl ⟨rfl, rfl⟩) .nil))
       · refine .of_empty ?_
         cases e1 <;> first | rfl | simp at h1
   | @ife _ a a' _ _ _ _ h1 h2 h3 =>

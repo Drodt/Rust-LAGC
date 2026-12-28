@@ -246,20 +246,21 @@ theorem evalOld_lframe_of_jump {used : BId → Bool} (σ : SymState) (lbl : Labe
     (cases e <;> simp at h <;> rw [evalOld.eq_def, evalBase.eq_def] <;> simp only [hj])
 
 theorem evalOld_block_nil_of_not_isValue {used : BId → Bool} (σ : SymState) (e : RExp)
-    (h : ¬ e.isValue)
-    : evalOld σ (.block [] e) used = replaceCont (evalOld σ e used) (.block [] ·) := by
+    (xs : List RVar) (h : ¬ e.isValue)
+    : evalOld σ (.block [] e xs) used
+      = replaceCont (evalOld σ e used) (.block [] · xs) := by
   cases e <;> simp at h <;> rw [evalOld.eq_def]
 
 theorem evalOld_block_decl_of_not_isValue {used : BId → Bool} (σ : SymState) (x : RVar)
-    (e : RExp) (s : List RStmt) (e2 : RExp) (h : ¬ e.isValue)
-    : evalOld σ (.block (.decl x e :: s) e2) used
-      = replaceCont (evalOld σ e used) (fun y => .block (.decl x y :: s) e2) := by
+    (e : RExp) (s : List RStmt) (e2 : RExp) (xs : List RVar) (h : ¬ e.isValue)
+    : evalOld σ (.block (.decl x e :: s) e2 xs) used
+      = replaceCont (evalOld σ e used) (fun y => .block (.decl x y :: s) e2 xs) := by
   cases e <;> simp at h <;> rw [evalOld.eq_def]
 
 theorem evalOld_block_expr_of_not_isValue {used : BId → Bool} (σ : SymState) (e : RExp)
-    (s : List RStmt) (e2 : RExp) (h : ¬ e.isValue)
-    : evalOld σ (.block (.expr e :: s) e2) used
-      = replaceCont (evalOld σ e used) (fun y => .block (.expr y :: s) e2) := by
+    (s : List RStmt) (e2 : RExp) (xs : List RVar) (h : ¬ e.isValue)
+    : evalOld σ (.block (.expr e :: s) e2 xs) used
+      = replaceCont (evalOld σ e used) (fun y => .block (.expr y :: s) e2 xs) := by
   cases e <;> simp at h <;> rw [evalOld.eq_def]
 
 theorem evalOld_tplField_of_not_isValue {used : BId → Bool} (σ : SymState) (e : RExp)
@@ -343,7 +344,7 @@ theorem nextExp_stop_irrel (e : RExp) (stop stop' : RExp → Bool)
     : nextExp e stop = nextExp e stop' := by
   cases e with
   | tuple | arr | index => simp_all
-  | block s e => rcases s with _ | ⟨_ | _, _⟩ <;> rw [nextExp.eq_def, nextExp.eq_def]
+  | block s e xs => rcases s with _ | ⟨_ | _, _⟩ <;> rw [nextExp.eq_def, nextExp.eq_def]
   | _ => rw [nextExp.eq_def, nextExp.eq_def]
 
 theorem map_normalize_eq_self {es : List RExp} (h : es.map RExp.normalize = es)
@@ -629,7 +630,7 @@ theorem eval_equiv {used : BId → Bool} (σ : SymState) (e : RExp) (hEWF : e.wf
         rw [evalOld_lframe_of_not_jump σ lbl body e1 hv hb,
           eval_equiv σ e1 (by simp_all) hN1, eval_hole σ _ _ _ h1, eval_hole σ e1 _ _ hn,
           replaceCont_comp]
-  | .block [] e1 =>
+  | .block [] e1 xs =>
       simp only [RExp.isNormalized, RExp.normalize, List.map_nil, RExp.block.injEq,
         true_and, decide_eq_true_eq]
         at hN
@@ -638,12 +639,12 @@ theorem eval_equiv {used : BId → Bool} (σ : SymState) (e : RExp) (hEWF : e.wf
         unfold evalOld eval evalBase nextExp
         simp
       · rcases hn : nextExp e1 RExp.isValue with ⟨e', he⟩
-        have h1 : nextExp (.block [] e1) RExp.isValue = (e', (.block [] ·) ∘ he) := by
+        have h1 : nextExp (.block [] e1 xs) RExp.isValue = (e', (.block [] · xs) ∘ he) := by
           rw [nextExp]; simp_all
-        rw [evalOld_block_nil_of_not_isValue σ e1 hv,
+        rw [evalOld_block_nil_of_not_isValue σ e1 xs hv,
           eval_equiv σ e1 (by simp_all) (by simpa using hN), eval_hole σ _ _ _ h1,
           eval_hole σ e1 _ _ hn, replaceCont_comp]
-  | .block (.decl x e0 :: s) e2 =>
+  | .block (.decl x e0 :: s) e2 xs =>
       have hN0 : e0.isNormalized := by
         simp only [RExp.isNormalized, RExp.normalize, List.map_cons, RStmt.normalize,
           RExp.block.injEq, List.cons.injEq, RStmt.decl.injEq, true_and,
@@ -655,14 +656,14 @@ theorem eval_equiv {used : BId → Bool} (σ : SymState) (e : RExp) (hEWF : e.wf
         unfold evalOld eval evalBase nextExp
         simp
       · rcases hn : nextExp e0 RExp.isValue with ⟨e', he⟩
-        have h1 : nextExp (.block (.decl x e0 :: s) e2) RExp.isValue
-            = (e', fun y => .block (.decl x (he y) :: s) e2) := by
+        have h1 : nextExp (.block (.decl x e0 :: s) e2 xs) RExp.isValue
+            = (e', fun y => .block (.decl x (he y) :: s) e2 xs) := by
           rw [nextExp]; simp_all
-        rw [evalOld_block_decl_of_not_isValue σ x e0 s e2 hv,
+        rw [evalOld_block_decl_of_not_isValue σ x e0 s e2 xs hv,
           eval_equiv σ e0 (by simp_all) hN0, eval_hole σ _ _ _ h1, eval_hole σ e0 _ _ hn,
           replaceCont_comp]
         rfl
-  | .block (.expr e0 :: s) e2 =>
+  | .block (.expr e0 :: s) e2 xs =>
       have hN0 : e0.isNormalized := by
         simp only [RExp.isNormalized, RExp.normalize, List.map_cons, RStmt.normalize,
           RExp.block.injEq, List.cons.injEq, RStmt.expr.injEq, decide_eq_true_eq]
@@ -673,10 +674,10 @@ theorem eval_equiv {used : BId → Bool} (σ : SymState) (e : RExp) (hEWF : e.wf
         unfold evalOld eval evalBase nextExp
         simp
       · rcases hn : nextExp e0 RExp.isValue with ⟨e', he⟩
-        have h1 : nextExp (.block (.expr e0 :: s) e2) RExp.isValue
-            = (e', fun y => .block (.expr (he y) :: s) e2) := by
+        have h1 : nextExp (.block (.expr e0 :: s) e2 xs) RExp.isValue
+            = (e', fun y => .block (.expr (he y) :: s) e2 xs) := by
           rw [nextExp]; simp_all
-        rw [evalOld_block_expr_of_not_isValue σ e0 s e2 hv,
+        rw [evalOld_block_expr_of_not_isValue σ e0 s e2 xs hv,
           eval_equiv σ e0 (by simp_all) hN0, eval_hole σ _ _ _ h1, eval_hole σ e0 _ _ hn,
           replaceCont_comp]
         rfl
