@@ -273,8 +273,8 @@ def TrUnique (P : RProg) (e : RExp) (σ : SymState) : Prop :=
 /--
   Lemma 3.23, (53).
 
-  Not provable yet, see `not_Tr_finite_or_infinite` (variable capture) and `not_Tr_unique_borrow`
-  (borrow identifiers, independent of blocks).
+  Not provable yet, see `not_Tr_finite_or_infinite` (capture by a declaration) and
+  `not_Tr_unique_match` (capture by a pattern, independent of blocks).
 -/
 theorem Tr_unique (P : RProg) (e : RExp) (σ : SymState) : TrUnique P e σ := by
   refine ⟨TrLim_nonempty P e σ, ?_⟩
@@ -562,18 +562,89 @@ private theorem ref_mem (b : BId) (hb : b = ⟨"0"⟩ ∨ b = ⟨"1"⟩) :
     · rw [eval_eq_nextExp _ _ (by simp)]; simp [nextExp, evalBase]
   · intro _ _ _ h; cases h
 
+-- The borrow identifier is arbitrary (rule (14)), but it does not matter modulo renaming.
+example : (LimTrace.ofList (refTr ⟨"0"⟩)).eqModR (.ofList (refTr ⟨"1"⟩)) v0.dom := by
+  let β : BId → BId := fun b => if b = ⟨"0"⟩ then ⟨"1"⟩ else if b = ⟨"1"⟩ then ⟨"0"⟩ else b
+  have hβ : ∀ b, β (β b) = b := by intro b; simp only [β]; grind
+  let r : Renaming := ⟨fun y => y, fun y => y, β, β, fun y => y, fun y => y⟩
+  have hr : r.bijective := ⟨fun _ _ h => h, fun y => ⟨y, rfl⟩,
+    fun x y h => by rw [← hβ x, ← hβ y]; exact congrArg β h, fun y => ⟨β y, hβ y⟩,
+    fun _ => rfl, hβ, fun _ _ h => h, fun y => ⟨y, rfl⟩, fun _ => rfl⟩
+  refine ⟨.id, by simp, fun i => ?_⟩
+  match i with
+  | 0 => exact .some (.refl v0 _)
+  | 1 =>
+    refine .some ⟨r, hr, fun _ _ => rfl, fun x hx => ⟨hx, ?_⟩, fun x hx => ⟨hx, ?_⟩⟩
+    all_goals
+      have hx : x = "r" ∨ x = "x" := by simpa using hx
+      rcases hx with rfl | rfl <;> simp [r, β, Place.rename]
+  | n + 2 => exact .none
+
+/-! #### (53): capture by a pattern -/
+
+/-- `fn f(n) { return match 5 { y => n } }` -/
+private abbrev fnF : RFunc := .func "f" ["n"] (.ret (.mtch (.v (.z 5)) [⟨.pv "y", .x "n"⟩]))
+private abbrev P2 : RProg := .prog [fnF] (.func "main" [] .unit)
+
+private abbrev m1 (X : LVar) := σ0.insert X (.val (.z 3))
+private abbrev m2 (X : LVar) := (m1 X).insert "y" (.val (.z 5))
+/-- The run of `f(3)` where the parameter is renamed to `X` and `w` is returned. -/
+private abbrev matchTr (X : LVar) (w : Val) : SymTrace :=
+  [.event σ0 (.invEv "f" i0 [.z 3]) σ0, .event σ0 (.invREv "f" i0 [.val (.z 3)]) (m1 X),
+    .state (m2 X), .event (m2 X) (.retEv w) (m2 X)]
+
+-- As `chop` merges the state before an event into the event, the third state is not in the final trace.
+private abbrev matchTr' (X : LVar) (w : Val) : SymTrace :=
+  [.event σ0 (.invEv "f" i0 [.z 3]) σ0, .event σ0 (.invREv "f" i0 [.val (.z 3)]) (m1 X),
+    .event (m2 X) (.retEv w) (m2 X),
+    .event (m2 X) (.compREv i0 (.val w)) ((m2 X).insert "Z" (.val w))]
+
+private theorem match_mem (X : LVar) (w : Val) (h : X = "a" ∧ w = .z 3 ∨ X = "y" ∧ w = .z 5) :
+    .ofList (matchTr' X w) ∈ TrLim P2 (.call "f" [.v (.z 3)]) σ0 := by
+  have hX : X ∉ σ0.dom := by simp
+  have hw1 : wf ((matchTr X w).take 1) := by rcases h with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;> decide
+  have hw2 : wf ((matchTr X w).take 2) := by rcases h with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;> decide
+  have hw3 : wf ((matchTr X w).take 3) := by rcases h with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;> decide
+  have hw4 : wf ((matchTr' X w).take 3) := by rcases h with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;> decide
+  have hw5 : wf (matchTr' X w) := by rcases h with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;> decide
+  refine .inl ⟨_, ⟨[⟨.v w⟩], stepN_steps (n := 7) ?_, final_value ?_⟩, rfl⟩
+  · refine ⟨⟨(matchTr X w).take 1, [⟨.get i0⟩]⟩,
+        .eval rfl (by decide) ⟨[.event σ0 (.invEv "f" i0 [.z 3]) σ0], .empty, ?_, rfl, rfl, hw1⟩,
+      ⟨(matchTr X w).take 2, [⟨.ret (.mtch (.v (.z 5)) [⟨.pv "y", .x X⟩])⟩, ⟨.get i0⟩]⟩,
+        .call (foo := fnF) rfl (by simp) ⟨invREvX σ0 "f" i0 [X],
+          ⟨[(X, .z 3)].toAssocList, by simp⟩,
+          ⟨i0, [X], by simp, by simp, by simp, by simp [RExp.rename, RArm.rename]⟩, ?_, ?_, hw2⟩,
+      ⟨(matchTr X w).take 3, [⟨.ret (.x X)⟩, ⟨.get i0⟩]⟩,
+        .update (σ := m1 X) hw2 rfl rfl ?_ hw3,
+      ⟨(matchTr X w).take 3, [⟨.ret (.v w)⟩, ⟨.get i0⟩]⟩,
+        .silent (σ := m2 X) hw3 rfl rfl ?_,
+      ⟨(matchTr' X w).take 3, [⟨.unit⟩, ⟨.get i0⟩]⟩,
+        .eval (σ := m2 X) rfl rfl
+          ⟨[.event (m2 X) (.retEv w) (m2 X)], .empty, ?_, ?_, ?_, hw4⟩,
+      ⟨matchTr' X w, [⟨.x "Z"⟩]⟩,
+        .ret (σ := m2 X) rfl rfl ⟨compREvX (m2 X) i0 "Z", ⟨[("Z", w)].toAssocList, by simp⟩,
+          ?_, ?_, ?_, hw5⟩,
+      _, .silent (σ := (m2 X).insert "Z" (.val w)) hw5 rfl rfl ?_, rfl⟩
+    all_goals rcases h with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
+    all_goals first
+      | rfl
+      | (rw [eval_eq_nextExp _ _ (by simp)]; simp [nextExp, evalBase])
+  · intro _ _ _ h; cases h
+
 /--
-  (53) is false for `r = &x` if `r` is a variable of the initial state: rule (14) picks any unused
-  borrow identifier, but Def. 3.20 requires the variables of `V = dom(σ)` to have equal values. There
-  is no block and no call. Def. 3.20 has to rename the borrow identifiers in these values, too.
+  (53) is false for `f(3)` with `fn f(n) { return match 5 { y => n } }`: rule (34) can rename `n` to
+  `y`, and then rule (31) overwrites it. The call returns 3 or 5. There is no block, so (31) has to
+  rename the variables of a pattern to fresh ones, like (38) does for declarations.
 -/
-theorem not_Tr_unique_borrow : ¬ TrUnique P0 (.assign (.x "r") (.refS (.x "x"))) v0 := by
+theorem not_Tr_unique_match : ¬ TrUnique P2 (.call "f" [.v (.z 3)]) σ0 := by
   intro h
-  obtain ⟨_, _, h⟩ := h.2 _ (ref_mem ⟨"0"⟩ (.inl rfl)) _ (ref_mem ⟨"1"⟩ (.inr rfl))
-  have h := h 1
-  simp only [LimTrace.ofList, List.getElem?_cons_succ, List.getElem?_cons_zero] at h
+  obtain ⟨_, _, h⟩ := h.2 _ (match_mem "a" (.z 3) (.inl ⟨rfl, rfl⟩))
+    _ (match_mem "y" (.z 5) (.inr ⟨rfl, rfl⟩))
+  have h : Option.Rel _ (some _) (some _) := h 2
   cases h with
-  | some h => exact absurd (h.2.2.1 "r" (by decide) (by decide)) (by decide)
+  | some h =>
+    obtain ⟨r, _, _, _, h⟩ := h.1
+    simp at h
 
 /-! #### (55): variables that no block drops -/
 

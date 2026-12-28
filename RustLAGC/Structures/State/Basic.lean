@@ -85,24 +85,22 @@ instance : BEq SymState where
   beq (σ1 σ2 : SymState) : Bool :=
     σ1.dom.all (λ x => x ∈ σ2.dom) ∧ σ2.dom.all (λ x => x ∈ σ1.dom) ∧ σ2.extends σ1
 
--- Def. 3.20
+/--
+  Def. 3.20, except that the values of the variables `xs` are also compared modulo the renaming.
+
+  The paper requires equal values for `xs`. This is too strict for references: after `r = &x`, the
+  borrow identifier in the value of `r` is arbitrary, and after `r = &y` for a local variable `y`, so is
+  the name of the place. The variables `xs` themselves are not renamed.
+-/
 @[simp]
 def SymState.eqModR (σ1 σ2 : SymState) (xs : List LVar) : Prop :=
-  σ1.dom.all (fun x => (x ∈ xs) -> x ∈ σ2.dom)
-  ∧ σ2.dom.all (fun x => (x ∈ xs) -> x ∈ σ1.dom)
-  ∧ (∀ x ∈ σ1.dom, (x ∈ xs) -> σ1.find? x = σ2.find? x)
-  ∧ ∃ r : Renaming,
-      r.bijective
-      ∧ (∀ x ∈ σ1.dom,
-          (¬x ∈ xs)
-          → r.var x ∈ σ2.dom
-            ∧ ¬(r.var x ∈ xs)
-            ∧ σ1.find? x = renameOptVal (σ2.find? (r.var x)) r.inv)
-      ∧ (∀ x ∈ σ2.dom,
-          (¬x ∈ xs)
-          → r.varInv x ∈ σ1.dom
-            ∧ ¬(r.varInv x ∈ xs)
-            ∧ σ2.find? x = renameOptVal (σ1.find? (r.varInv x)) r)
+  ∃ r : Renaming,
+    r.bijective
+    ∧ (∀ x ∈ xs, r.var x = x)
+    ∧ (∀ x ∈ σ1.dom,
+        r.var x ∈ σ2.dom ∧ σ1.find? x = renameOptVal (σ2.find? (r.var x)) r.inv)
+    ∧ (∀ x ∈ σ2.dom,
+        r.varInv x ∈ σ1.dom ∧ σ2.find? x = renameOptVal (σ1.find? (r.varInv x)) r)
 
 instance : Repr SymState where
   reprPrec σ _ :=

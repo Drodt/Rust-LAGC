@@ -43,42 +43,43 @@ theorem SymState.inSymb_isSym (σ : SymState) (x : LVar) (h : x ∈ σ.symb)
 
 -- Prop. 3.21
 @[simp]
-theorem SymState.eqModR.refl (σ : SymState) (xs : List LVar) : σ.eqModR σ xs := by
-  simp only [SymState.eqModR, List.all_eq_true, decide_eq_true_eq]
-  exact ⟨
-    fun _ hx _ => hx,
-    fun _ hx _ => hx,
-    fun _ _ _ => trivial,
+theorem SymState.eqModR.refl (σ : SymState) (xs : List LVar) : σ.eqModR σ xs :=
+  ⟨
     .id,
     by simp,
-    fun _ hx hxs => ⟨hx, hxs, (renameOptVal_id _).symm⟩,
-    fun _ hx hxs => ⟨hx, hxs, (renameOptVal_id _).symm⟩
+    fun _ _ => rfl,
+    fun _ hx => ⟨hx, (renameOptVal_id _).symm⟩,
+    fun _ hx => ⟨hx, (renameOptVal_id _).symm⟩
   ⟩
 
 @[simp]
 theorem SymState.eqModR.symm (σ1 σ2 : SymState) (xs : List LVar)
     : σ1.eqModR σ2 xs → σ2.eqModR σ1 xs := by
-  simp only [SymState.eqModR, List.all_eq_true, decide_eq_true_eq]
-  rintro ⟨h1, h2, h3, r, hr, h4, h5⟩
-  exact ⟨h2, h1, fun x hx hxs => (h3 x (h2 x hx hxs) hxs).symm, r.inv, r.inv_bij hr, h5, h4⟩
+  rintro ⟨r, hr, hx, h1, h2⟩
+  exact ⟨r.inv, r.inv_bij hr,
+    fun x hxs => (congrArg r.varInv (hx x hxs)).symm.trans (hr.2.2.2.2.1 x), h2, h1⟩
 
 @[simp]
 theorem SymState.eqModR_trans (σ1 σ2 σ3 : SymState) (xs : List LVar)
     : σ1.eqModR σ2 xs ∧ σ2.eqModR σ3 xs → σ1.eqModR σ3 xs := by
-  simp only [SymState.eqModR, List.all_eq_true, decide_eq_true_eq]
-  rintro ⟨⟨a1, b1, c1, r1, hr1, d1, e1⟩, ⟨a2, b2, c2, r2, hr2, d2, e2⟩⟩
+  rintro ⟨⟨r1, hr1, hx1, d1, e1⟩, ⟨r2, hr2, hx2, d2, e2⟩⟩
   refine ⟨
-    fun x hx hxs => a2 x (a1 x hx hxs) hxs,
-    fun x hx hxs => b1 x (b2 x hx hxs) hxs,
-    fun x hx hxs => (c1 x hx hxs).trans (c2 x (a1 x hx hxs) hxs),
     r1.compose r2,
     Renaming.compose_bij r1 r2 hr1 hr2,
-    fun x hx hxs => ?_,
-    fun x hx hxs => ?_
+    fun x hx => by simp [hx1 x hx, hx2 x hx],
+    fun x hx => ?_,
+    fun x hx => ?_
   ⟩
-  · obtain ⟨m, n, e⟩ := d1 x hx hxs
-    obtain ⟨m', n', e'⟩ := d2 _ m n
-    exact ⟨m', n', by rw [e, e', renameOptVal_compose]; rfl⟩
-  · obtain ⟨m, n, e⟩ := e2 x hx hxs
-    obtain ⟨m', n', e'⟩ := e1 _ m n
-    exact ⟨m', n', by rw [e, e', renameOptVal_compose]; rfl⟩
+  · obtain ⟨m, e⟩ := d1 x hx
+    obtain ⟨m', e'⟩ := d2 _ m
+    exact ⟨m', by rw [e, e', renameOptVal_compose]; rfl⟩
+  · obtain ⟨m, e⟩ := e2 x hx
+    obtain ⟨m', e'⟩ := e1 _ m
+    exact ⟨m', by rw [e, e', renameOptVal_compose]; rfl⟩
+
+/-- Equal states define the same variables of `xs`, as required explicitly in Def. 3.20. -/
+theorem SymState.eqModR.mem_dom_iff {σ1 σ2 : SymState} {xs : List LVar} (h : σ1.eqModR σ2 xs)
+    {x : LVar} (hx : x ∈ xs) : x ∈ σ1.dom ↔ x ∈ σ2.dom := by
+  obtain ⟨r, hr, hxs, h1, h2⟩ := h
+  have hinv : r.varInv x = x := (congrArg r.varInv (hxs x hx)).symm.trans (hr.2.2.2.2.1 x)
+  exact ⟨fun h => hxs x hx ▸ (h1 x h).1, fun h => hinv ▸ (h2 x h).1⟩
