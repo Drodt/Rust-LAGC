@@ -274,8 +274,14 @@ def matchArm (σ : SymState) (vl : Val) (pat : RPat) (e : RExp) : Set ContTr :=
 /--
   Base step of `evalN`: evaluates an expression whose evaluation does not need to descend into a
   subexpression first (a redex), i.e. one for which `nextExp` returns the expression itself.
+
+  `used` are the borrow identifiers that occur outside of `σ`: in the whole expression, on the call
+  stack or in a value that is being returned (see `Config.containsBId`). Rules (14) and (15) must not pick
+  them, so that references created by different expressions are distinct. In `f(&x, &x)`, the first
+  reference is not in the state when the second one is created.
 -/
-def evalBase (σ : SymState) (e : RExp) : Set ContTr :=
+def evalBase (σ : SymState) (e : RExp) (used : BId → Bool := fun _ => false)
+    : Set ContTr :=
   match e with
   -- (4)
   | .v _ => ∅
@@ -300,12 +306,12 @@ def evalBase (σ : SymState) (e : RExp) : Set ContTr :=
   -- (14)
   | .refS (.x y) =>
       {(singleton σ, ⟨.v (.refS (Place.pV y) b)⟩) |
-        (b : BId) (_ : σ.containsBId b = false)
+        (b : BId) (_ : σ.containsBId b = false ∧ used b = false)
       }
   -- (15)
   | .refM (.x y) =>
       {(singleton σ, ⟨.v (.refM (Place.pV y) b)⟩) |
-        (b : BId) (_ : σ.containsBId b = false)
+        (b : BId) (_ : σ.containsBId b = false ∧ used b = false)
       }
   -- (12)
   | .op (.v (.z n1)) ROp.add (.v (.z n2)) =>
@@ -395,17 +401,17 @@ def evalBase (σ : SymState) (e : RExp) : Set ContTr :=
   | _ => panic! "unreachable"
 
 -- (6)
-def eval (σ : SymState) (e : RExp) : Set ContTr :=
+def eval (σ : SymState) (e : RExp) (used : BId → Bool := fun _ => false) : Set ContTr :=
   match h : nextExp e RExp.isValue with
   | (e', he) =>
       if hid : e' = e then
-        evalBase σ e
+        evalBase σ e used
       else
         have : sizeOf e' < sizeOf e := by
           have := (nextExp_sizeOf e RExp.isValue).2
           rw [h] at this
           exact this.resolve_left hid
-        replaceCont (eval σ e') he
+        replaceCont (eval σ e' used) he
 termination_by sizeOf e
 
 /--

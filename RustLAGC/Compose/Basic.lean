@@ -58,14 +58,15 @@ def SymTrace.returned? (sh : SymTrace) : Option Val :=
   | _ => none
 
 /--
-  The top of the stack may continue: the last event is neither a return nor a panic.
+  The top of the stack may continue: the last event is not a return, a panic or an invocation.
 
   The paper relies on `wf` for this, but `wf` allows further steps after `retEv` (so the code after a
-  `return` could still run, and even return again) and silent steps after `panicEv`.
+  `return` could still run, and even return again) and silent steps after `panicEv`. After `invEv`, the
+  top of the stack waits for the result `?i` of the call, and only rule (51) applies.
 -/
 def SymTrace.running (sh : SymTrace) : Bool :=
   match sh.events.getLast? with
-  | some (.retEv _) | some .panicEv => false
+  | some (.retEv _) | some .panicEv | some (.invEv ..) => false
   | _ => true
 
 /--
@@ -76,9 +77,17 @@ def Extend (sh : SymTrace) (T : Set ContTr) (sh' : SymTrace) (m : ContMarker) : 
   ∃ (τ : SymTrace) (ρ : ConcrMap),
     (τ, m) ∈ T ∧ ρ.isForTr τ ∧ chop sh (ρ.fillTrace τ) = some sh' ∧ wf sh'
 
+/--
+  The borrow identifier `b` occurs in the configuration, apart from its states: in an expression on the
+  call stack, or in the value that the last event returns. Rules (14) and (15) must not pick it.
+-/
+def Config.containsBId (c : Config) (b : BId) : Bool :=
+  c.k.any (·.expr.containsBId b) || c.sh.returned?.any (·.containsBId b)
+
 inductive Step (P : RProg) : Config → Config → Prop where
   /-- (50): evaluate the top of the stack. -/
-  | eval (hl : sh.last? = some σ) (hr : sh.running) (h : Extend sh (eval σ e) sh' m)
+  | eval (hl : sh.last? = some σ) (hr : sh.running)
+    (h : Extend sh (eval σ e (Config.containsBId ⟨sh, ⟨e⟩ :: k⟩)) sh' m)
     : Step P ⟨sh, ⟨e⟩ :: k⟩ ⟨sh', m :: k⟩
   /-- (51): start a function. `wf` makes sure that it has just been invoked. -/
   | call (hl : sh.last? = some σ) (hf : foo ∈ P.main :: P.foo)
@@ -86,7 +95,7 @@ inductive Step (P : RProg) : Config → Config → Prop where
     : Step P ⟨sh, k⟩ ⟨sh', m :: k⟩
   /-- (52): the top has returned; drop it and let its caller read the value. -/
   | ret (hl : sh.last? = some σ) (hr : sh.returned? = some v)
-    (h : Extend sh (eval σ e) sh' m)
+    (h : Extend sh (eval σ e (Config.containsBId ⟨sh, ⟨e⟩ :: k⟩)) sh' m)
     : Step P ⟨sh, top :: ⟨e⟩ :: k⟩ ⟨sh', m :: k⟩
 
 /-! ### Global semantics -/

@@ -68,8 +68,10 @@ def RPat.vars : RPat → List LVar
 def RPat.altsAgree : RPat → Bool
   | .wild | .v _ | .pv _ => true
   | .or p1 p2 =>
-      p1.altsAgree && p2.altsAgree
-      && p1.vars.all (· ∈ p2.vars) && p2.vars.all (· ∈ p1.vars)
+      p1.altsAgree
+      && p2.altsAgree
+      && p1.vars.all (· ∈ p2.vars)
+      && p2.vars.all (· ∈ p1.vars)
 
 @[simp]
 def RPat.rename : RPat → LVar → LVar → RPat
@@ -589,8 +591,9 @@ def RExp.varsBound (e : RExp) (bs : List RVar) : Bool :=
   | .block (.expr e1 :: s) e => e1.varsBound bs && (RExp.block s e).varsBound bs
   | .mtch e arms =>
       e.varsBound bs
-      && arms.attach.all (fun ⟨⟨pat, body⟩, _⟩ =>
-          pat.altsAgree && body.varsBound (pat.vars ++ bs))
+      && arms.attach.all
+          (fun ⟨⟨pat, body⟩, _⟩ =>
+            pat.altsAgree && body.varsBound (pat.vars ++ bs))
 termination_by e
 decreasing_by
   all_goals simp_wf
@@ -636,6 +639,43 @@ def RExp.isSource (e : RExp) : Bool :=
   | .mtch e arms =>
       e.isSource
       && arms.attach.all (fun ⟨⟨pat, body⟩, _⟩ => pat.isSource && body.isSource)
+termination_by e
+decreasing_by
+  all_goals simp_wf
+  all_goals first
+    | omega
+    | (have := List.sizeOf_lt_of_mem ‹_ ∈ _›; (try simp at this); omega)
+
+/-- The borrow identifier `b` occurs in a literal of the pattern. -/
+@[simp]
+def RPat.containsBId : RPat → BId → Bool
+  | .wild, _ | .pv _, _ => false
+  | .v vl, b => vl.containsBId b
+  | .or p1 p2, b => p1.containsBId b || p2.containsBId b
+
+/-- The borrow identifier `b` occurs in the expression, i.e. in one of its values. -/
+def RExp.containsBId (e : RExp) (b : BId) : Bool :=
+  match e with
+  | .v vl => vl.containsBId b
+  | .get _ | .x _ | .panic | .cont _ => false
+  | .not e
+  | .refS e
+  | .refM e
+  | .ret e
+  | .loop _ e
+  | .brk _ e
+  | .enumerate e _
+  | .tplField e _ => e.containsBId b
+  | .op e1 _ e2 | .assign e1 e2 | .index e1 e2 | .lframe _ e1 e2 =>
+      e1.containsBId b || e2.containsBId b
+  | .ife e1 e2 e3 => e1.containsBId b || e2.containsBId b || e3.containsBId b
+  | .arr es | .tuple es | .call _ es => es.attach.any (fun ⟨e, _⟩ => e.containsBId b)
+  | .block [] e => e.containsBId b
+  | .block (.decl _ e1 :: s) e | .block (.expr e1 :: s) e =>
+      e1.containsBId b || (RExp.block s e).containsBId b
+  | .mtch e arms =>
+      e.containsBId b
+      || arms.attach.any (fun ⟨⟨pat, body⟩, _⟩ => pat.containsBId b || body.containsBId b)
 termination_by e
 decreasing_by
   all_goals simp_wf
@@ -806,7 +846,9 @@ example : ¬ (RExp.mtch (.v (.z 5)) [⟨.or (.pv "y") .wild, .x "y"⟩]).varsBou
   simp [RExp.varsBound]
 
 -- `match 6 { 6 | x => x }`: the arm would have its own `x`, which has no value if `6` matches
-example : ¬ (RExp.mtch (.v (.z 6)) [⟨.or (.v (.z 6)) (.pv "x"), .x "x"⟩]).varsBound ["x"] := by
+example
+    : ¬ (RExp.mtch (.v (.z 6)) [⟨.or (.v (.z 6)) (.pv "x"), .x "x"⟩]).varsBound
+          ["x"] := by
   simp [RExp.varsBound]
 
 -- `match &x { &x => 1 }` where the pattern fixes the borrow identifier, and `(&x, 1)`

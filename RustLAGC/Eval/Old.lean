@@ -22,7 +22,8 @@ open RStmt
 
   This follows the old version in the paper and only serves as a baseline.
 -/
-def evalOld (σ : SymState) (e : RExp) : Set ContTr :=
+def evalOld (σ : SymState) (e : RExp) (used : BId → Bool := fun _ => false)
+    : Set ContTr :=
   match e with
   -- val
   | .v _ => ∅
@@ -32,10 +33,10 @@ def evalOld (σ : SymState) (e : RExp) : Set ContTr :=
   | .not (.v (.b true)) => {(singleton σ, ⟨.v (.b false)⟩)}
   | .not (.v (.b false)) => {(singleton σ, ⟨.v (.b true)⟩)}
   | .not (.v _) => panic! "only boolean values are allowed"
-  | .not e' => replaceCont (evalOld σ e') .not
+  | .not e' => replaceCont (evalOld σ e' used) .not
   -- block
   | .block [] (.v vl) => {(singleton σ, ⟨.v vl⟩)}
-  | .block [] e2 => replaceCont (evalOld σ e2) (.block [] ·)
+  | .block [] e2 => replaceCont (evalOld σ e2 used) (.block [] ·)
   | .block (.decl x (.v vl) :: s) e2 =>
       {(
         [TraceElem.state σ, TraceElem.state (σ.insert x' (.val vl))],
@@ -44,22 +45,22 @@ def evalOld (σ : SymState) (e : RExp) : Set ContTr :=
         (x' : RVar) (_ : x' ∉ σ.dom ∧ x' ∉ (RExp.block s e2).declVars)
       }
   | .block (.decl x e :: s) e2 =>
-      replaceCont (evalOld σ e) (fun y => .block (.decl x y :: s) e2)
+      replaceCont (evalOld σ e used) (fun y => .block (.decl x y :: s) e2)
   | .block (.expr (.v _) :: s) e2 => {(singleton σ, ⟨.block s e2⟩)}
   | .block (.expr e1 :: s) e2 =>
-      replaceCont (evalOld σ e1) (fun x => .block (.expr x :: s) e2)
+      replaceCont (evalOld σ e1 used) (fun x => .block (.expr x :: s) e2)
   -- ref s
   | .refS (.x y) =>
       {(singleton σ, ⟨.v (.refS (Place.pV y) b)⟩) |
-        (b : BId) (_ : σ.containsBId b = false)
+        (b : BId) (_ : σ.containsBId b = false ∧ used b = false)
       }
-  | .refS e' => replaceCont (evalOld σ e') .refS
+  | .refS e' => replaceCont (evalOld σ e' used) .refS
   -- ref m
   | .refM (.x y) =>
       {(singleton σ, ⟨.v (.refM (Place.pV y) b)⟩) |
-        (b : BId) (_ : σ.containsBId b = false)
+        (b : BId) (_ : σ.containsBId b = false ∧ used b = false)
       }
-  | .refM e' => replaceCont (evalOld σ e') .refM
+  | .refM e' => replaceCont (evalOld σ e' used) .refM
   -- addition
   | .op (.v (.z n1)) ROp.add (.v (.z n2)) =>
       if n1 + n2 ≤ 255 then
@@ -68,8 +69,8 @@ def evalOld (σ : SymState) (e : RExp) : Set ContTr :=
         {(singleton σ, ⟨.panic⟩)}
   | .op (.v (.z _)) ROp.add (.v _) => panic! "cannot add number and other value"
   | .op (.v _) ROp.add (.v _) => panic! "can only add numbers"
-  | .op (.v v1) ROp.add e2 => replaceCont (evalOld σ e2) (.op (.v v1) ROp.add ·)
-  | .op e1 ROp.add e2 => replaceCont (evalOld σ e1) (.op · ROp.add e2)
+  | .op (.v v1) ROp.add e2 => replaceCont (evalOld σ e2 used) (.op (.v v1) ROp.add ·)
+  | .op e1 ROp.add e2 => replaceCont (evalOld σ e1 used) (.op · ROp.add e2)
   -- subtraction
   | .op (.v (.z n1)) ROp.sub (.v (.z n2)) =>
       if n1 - n2 ≥ 0 then
@@ -78,8 +79,8 @@ def evalOld (σ : SymState) (e : RExp) : Set ContTr :=
         {(singleton σ, ⟨.panic⟩)}
   | .op (.v (.z _)) ROp.sub (.v _) => panic! "cannot subtract number and other value"
   | .op (.v _) ROp.sub (.v _) => panic! "can only subtract numbers"
-  | .op (.v v1) ROp.sub e2 => replaceCont (evalOld σ e2) (.op (.v v1) ROp.sub ·)
-  | .op e1 ROp.sub e2 => replaceCont (evalOld σ e1) (.op · ROp.sub e2)
+  | .op (.v v1) ROp.sub e2 => replaceCont (evalOld σ e2 used) (.op (.v v1) ROp.sub ·)
+  | .op e1 ROp.sub e2 => replaceCont (evalOld σ e1 used) (.op · ROp.sub e2)
   -- multiplication
   | .op (.v (.z n1)) ROp.mul (.v (.z n2)) =>
       if n1 * n2 ≤ 255 then
@@ -88,20 +89,20 @@ def evalOld (σ : SymState) (e : RExp) : Set ContTr :=
         {(singleton σ, ⟨.panic⟩)}
   | .op (.v (.z _)) ROp.mul (.v _) => panic! "cannot multiply number and other value"
   | .op (.v _) ROp.mul (.v _) => panic! "can only multiply numbers"
-  | .op (.v v1) ROp.mul e2 => replaceCont (evalOld σ e2) (.op (.v v1) ROp.mul ·)
-  | .op e1 ROp.mul e2 => replaceCont (evalOld σ e1) (.op · ROp.mul e2)
+  | .op (.v v1) ROp.mul e2 => replaceCont (evalOld σ e2 used) (.op (.v v1) ROp.mul ·)
+  | .op e1 ROp.mul e2 => replaceCont (evalOld σ e1 used) (.op · ROp.mul e2)
   -- less-or-equal
   | .op (.v (.z n1)) ROp.le (.v (.z n2)) =>
       {(singleton σ, ⟨.v (.b (n1 ≤ n2))⟩)}
   | .op (.v (.z _)) ROp.le (.v _) => panic! "cannot compare number and other value"
   | .op (.v _) ROp.le (.v _) => panic! "can only compare numbers"
-  | .op (.v v1) ROp.le e2 => replaceCont (evalOld σ e2) (.op (.v v1) ROp.le ·)
-  | .op e1 ROp.le e2 => replaceCont (evalOld σ e1) (.op · ROp.le e2)
+  | .op (.v v1) ROp.le e2 => replaceCont (evalOld σ e2 used) (.op (.v v1) ROp.le ·)
+  | .op e1 ROp.le e2 => replaceCont (evalOld σ e1 used) (.op · ROp.le e2)
   -- if then else
   | .ife (.v (.b true)) e2 _ => {(singleton σ, ⟨e2⟩)}
   | .ife (.v (.b false)) _ e3 => {(singleton σ, ⟨e3⟩)}
   | .ife (.v _) _ _ => panic! "expected boolean condition"
-  | .ife e1 e2 e3 => replaceCont (evalOld σ e1) (.ife · e2 e3)
+  | .ife e1 e2 e3 => replaceCont (evalOld σ e1 used) (.ife · e2 e3)
   -- assignments
   | .assign (.x y) (.v vl) =>
       {([TraceElem.state σ, TraceElem.state (σ.insert y (.val vl))], ⟨.unit⟩)}
@@ -111,8 +112,8 @@ def evalOld (σ : SymState) (e : RExp) : Set ContTr :=
         then
         panic! "unreachable"
       else
-        replaceCont (evalOld σ e1) (.assign · (.v vl))
-  | .assign e1 e2 => replaceCont (evalOld σ e2) (.assign e1 ·)
+        replaceCont (evalOld σ e1 used) (.assign · (.v vl))
+  | .assign e1 e2 => replaceCont (evalOld σ e2 used) (.assign e1 ·)
   -- loop
   | .loop lbl body => {(singleton σ, ⟨.lframe lbl body body⟩)}
   | .lframe lbl body (.v _) => {(singleton σ, ⟨.loop lbl body⟩)}
@@ -128,7 +129,7 @@ def evalOld (σ : SymState) (e : RExp) : Set ContTr :=
             {(singleton σ, ⟨.loop lbl body⟩)}
           else
             {(singleton σ, ⟨.cont lbl'⟩)}
-      | _ => replaceCont (evalOld σ e) (.lframe lbl body ·)
+      | _ => replaceCont (evalOld σ e used) (.lframe lbl body ·)
   -- panic
   | .panic => {([.event σ EventMarker.panicEv σ], ⟨.v (.tuple [])⟩)}
   -- tuples and arrays: evaluate the leftmost element that is not yet a value
@@ -136,7 +137,7 @@ def evalOld (σ : SymState) (e : RExp) : Set ContTr :=
       match h : splitExprList es RExp.isValue with
       | (pre, some e', post) =>
           have : e' ∈ es := splitExprList_mem h
-          replaceCont (evalOld σ e') (fun x => .tuple (pre ++ [x] ++ post))
+          replaceCont (evalOld σ e' used) (fun x => .tuple (pre ++ [x] ++ post))
       | (_, none, _) =>
           match es.mapM RExp.asValue with
           | some vs => {(singleton σ, ⟨.v (.tuple vs)⟩)}
@@ -145,7 +146,7 @@ def evalOld (σ : SymState) (e : RExp) : Set ContTr :=
       match h : splitExprList es RExp.isValue with
       | (pre, some e', post) =>
           have : e' ∈ es := splitExprList_mem h
-          replaceCont (evalOld σ e') (fun x => .arr (pre ++ [x] ++ post))
+          replaceCont (evalOld σ e' used) (fun x => .arr (pre ++ [x] ++ post))
       | (_, none, _) =>
           match es.mapM RExp.asValue with
           | some vs => {(singleton σ, ⟨.v (.arr vs)⟩)}
@@ -157,23 +158,23 @@ def evalOld (σ : SymState) (e : RExp) : Set ContTr :=
       else
         {(singleton σ, ⟨.panic⟩)}
   | .index (.v _) (.v _) => panic! "unreachable"
-  | .index (.v vl) e2 => replaceCont (evalOld σ e2) (.index (.v vl) ·)
-  | .index e1 e2 => replaceCont (evalOld σ e1) (.index · e2)
+  | .index (.v vl) e2 => replaceCont (evalOld σ e2 used) (.index (.v vl) ·)
+  | .index e1 e2 => replaceCont (evalOld σ e1 used) (.index · e2)
   | .enumerate (.v vl) n => {(singleton σ, ⟨.v (.arr (List.replicate n vl))⟩)}
-  | .enumerate e1 n => replaceCont (evalOld σ e1) (.enumerate · n)
+  | .enumerate e1 n => replaceCont (evalOld σ e1 used) (.enumerate · n)
   | .call foo es =>
       match h : splitExprList es RExp.isValue with
       | (pre, some e', post) =>
           have : e' ∈ es := splitExprList_mem h
-          replaceCont (evalOld σ e') (fun x => .call foo (pre ++ [x] ++ post))
+          replaceCont (evalOld σ e' used) (fun x => .call foo (pre ++ [x] ++ post))
       | (_, none, _) =>
           match es.mapM RExp.asValue with
           | some vs => {([.event σ (EventMarker.invEv foo i vs) σ], ⟨.get i⟩) | (i : CId)}
           | none => panic! "unreachable: tuple element is neither a value nor evaluable"
   | .get i => {(SymTrace.compREvX σ i X, ⟨.x X⟩) | (X : LVar) (_ : ¬ X ∈ σ.dom)}
   | .ret (.v vl) => {(SymTrace.retEv σ vl, ⟨.unit⟩)}
-  | .ret e => replaceCont (evalOld σ e) .ret
-  | .brk lbl e => replaceCont (evalOld σ e) (.brk lbl ·)
+  | .ret e => replaceCont (evalOld σ e used) .ret
+  | .brk lbl e => replaceCont (evalOld σ e used) (.brk lbl ·)
   | .tplField (.v (.tuple vs)) n =>
       if hn : vs.length > n then
         let f : Fin vs.length := ⟨n, by omega⟩
@@ -181,12 +182,12 @@ def evalOld (σ : SymState) (e : RExp) : Set ContTr :=
       else
         panic! "malformed expression"
   | .tplField (.v _) _ => panic! "malformed expression"
-  | .tplField e n => replaceCont (evalOld σ e) (.tplField · n)
+  | .tplField e n => replaceCont (evalOld σ e used) (.tplField · n)
   | .mtch (.v vl) (⟨pat, e⟩ :: arms) =>
       match patMatch pat σ vl with
       | some _ => matchArm σ vl pat e
       | none => {(singleton σ, ⟨.mtch (.v vl) arms⟩)}
-  | .mtch e arms => replaceCont (evalOld σ e) (.mtch · arms)
+  | .mtch e arms => replaceCont (evalOld σ e used) (.mtch · arms)
   | _ => panic! "unreachable"
 termination_by e
 

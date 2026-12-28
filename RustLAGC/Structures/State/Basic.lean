@@ -72,7 +72,8 @@ def containsBId (σ : SymState) (b : BId) :=
 /-- References in the state only refer to variables of the state, i.e. no reference is dangling. -/
 @[simp]
 def refsBound (σ : SymState) : Bool :=
-  σ.range.all fun
+  σ.range.all
+    fun
     | .sym => true
     | .val v => v.refVars.all (· ∈ σ.dom)
 
