@@ -60,6 +60,16 @@ def RPat.vars : RPat → List LVar
   | .pv x => [x]
   | .or p1 p2 => p1.vars ++ p2.vars
 
+/--
+  The variables that a pattern binds whenever it matches: an alternative `p1 | p2` only binds the
+  variables of both sides for sure.
+-/
+@[simp]
+def RPat.boundVars : RPat → List LVar
+  | .wild | .v _ => []
+  | .pv x => [x]
+  | .or p1 p2 => p1.boundVars.filter (· ∈ p2.boundVars)
+
 @[simp]
 def RPat.rename : RPat → LVar → LVar → RPat
   | .wild, _, _ => .wild
@@ -553,6 +563,34 @@ mutual
 end
 
 /--
+  All variables that occur in the expression are bound before use: by a parameter or a variable of the
+  state (`bs`), by an earlier declaration of an enclosing block, or by the pattern of an enclosing arm.
+-/
+def RExp.varsBound (e : RExp) (bs : List RVar) : Bool :=
+  match e with
+  | .v _ | .get _ | .panic | .cont _ => true
+  | .x y => y ∈ bs
+  | .not e | .refS e | .refM e | .ret e | .loop _ e | .brk _ e | .enumerate e _
+  | .tplField e _ => e.varsBound bs
+  | .op e1 _ e2 | .assign e1 e2 | .index e1 e2 | .lframe _ e1 e2 =>
+      e1.varsBound bs && e2.varsBound bs
+  | .ife e1 e2 e3 => e1.varsBound bs && e2.varsBound bs && e3.varsBound bs
+  | .arr es | .tuple es | .call _ es => es.attach.all (fun ⟨e, _⟩ => e.varsBound bs)
+  | .block [] e => e.varsBound bs
+  -- `y` is not bound in its own initial value
+  | .block (.decl y e1 :: s) e => e1.varsBound bs && (RExp.block s e).varsBound (y :: bs)
+  | .block (.expr e1 :: s) e => e1.varsBound bs && (RExp.block s e).varsBound bs
+  | .mtch e arms =>
+      e.varsBound bs
+      && arms.attach.all (fun ⟨⟨pat, body⟩, _⟩ => body.varsBound (pat.boundVars ++ bs))
+termination_by e
+decreasing_by
+  all_goals simp_wf
+  all_goals first
+    | omega
+    | (have := List.sizeOf_lt_of_mem ‹_ ∈ _›; (try simp at this); omega)
+
+/--
   Function definition in Rust
 
   Example:
@@ -682,5 +720,29 @@ def RProg.declVars (P : RProg) : List RVar :=
 def RProg.wf (P : RProg) : Prop :=
   -- TODO: expand
   (getLabels P.getLoops).noDups
-  ∧ (P.foo.map RFunc.iden).noDups
+  ∧ ((P.main :: P.foo).map RFunc.iden).noDups
   ∧ P.foo.all (fun foo => foo.exp.wf)
+  -- all variables are bound before use
+  ∧ (P.main :: P.foo).all (fun foo => foo.exp.varsBound foo.par)
+
+section Examples
+
+-- `{ let x = true; x }` and `{ let x = y; x }`
+example : (RExp.block [.decl "x" (.v (.b true))] (.x "x")).varsBound [] := by
+  simp [RExp.varsBound]
+example : ¬ (RExp.block [.decl "x" (.x "y")] (.x "x")).varsBound [] := by
+  simp [RExp.varsBound]
+
+-- `{ { let x = true; x }; x }`: the scope of `x` ends with the inner block
+example
+    : ¬ (RExp.block [.expr (.block [.decl "x" (.v (.b true))] (.x "x"))] (.x "x")).varsBound [] := by
+  simp [RExp.varsBound]
+
+-- `match 5 { y => y + n }` for a parameter `n`, and `match 5 { y | _ => y }`
+example
+    : (RExp.mtch (.v (.z 5)) [⟨.pv "y", .op (.x "y") .add (.x "n")⟩]).varsBound ["n"] := by
+  simp [RExp.varsBound]
+example : ¬ (RExp.mtch (.v (.z 5)) [⟨.or (.pv "y") .wild, .x "y"⟩]).varsBound [] := by
+  simp [RExp.varsBound]
+
+end Examples

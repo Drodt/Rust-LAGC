@@ -8,7 +8,8 @@ import RustLAGC.Compose.Lemmas
     hypothesis; it contains no `sorry`.
   - (55) is `Tr_dom_eq`, which is `sorry`.
 
-  The section `Counterexamples` proves that (53) and (55) do not hold as stated.
+  The section `Counterexamples` proves that (53) needs its hypothesis on the variables of `e`, and that
+  (55) does not hold as stated.
 -/
 
 open SymTrace
@@ -282,12 +283,20 @@ def TrUnique (P : RProg) (e : RExp) (σ : SymState) : Prop :=
 /--
   Lemma 3.23, (53).
 
-  Not provable as stated: it needs the hypothesis that `e` and the functions of `P` have no undeclared
-  variables, see `not_Tr_unique`.
+  `P.wf` ensures that all variables in the functions of `P` are bound. As `e` is an arbitrary expression
+  and not a part of `P`, its variables have to be bound in `σ`, see `not_Tr_unique`. For a whole program
+  `P.wf` is enough, see `RProg.Tr_unique`.
 -/
-theorem Tr_unique (P : RProg) (e : RExp) (σ : SymState) : TrUnique P e σ := by
+theorem Tr_unique (P : RProg) (e : RExp) (σ : SymState) (hP : P.wf)
+    (he : e.varsBound σ.dom)
+    : TrUnique P e σ := by
   refine ⟨TrLim_nonempty P e σ, ?_⟩
   sorry
+
+/-- (53) for the traces `Tr(P)` of a well-formed program. -/
+theorem RProg.Tr_unique (P : RProg) (hP : P.wf)
+    : TrUnique P (.call P.main.iden []) SymState.empty :=
+  _root_.Tr_unique P _ _ hP (by simp [RExp.varsBound])
 
 /--
   Lemma 3.23, (54), as a consequence of (53).
@@ -357,12 +366,14 @@ private theorem free_mem (X : LVar) (b : Bool) (h : X = "a" ∧ b = false ∨ X 
 
 /--
   (53) is false for `{ let x = true; return y }` in the empty state: `y` is neither in the state nor
-  declared, so rule (38) can rename `x` to `y`. (53) needs the hypothesis that all free variables of
-  the expression are in `dom(σ)`, and that all free variables of a function are its parameters.
+  declared, so rule (38) can rename `x` to `y`. The program itself is well-formed, so `P.wf` does not
+  replace the hypothesis `e.varsBound σ.dom` in `Tr_unique`.
 -/
-theorem not_Tr_unique : ¬ ∀ (P : RProg) (e : RExp) (σ : SymState), TrUnique P e σ := by
+theorem not_Tr_unique
+    : ¬ ∀ (P : RProg) (e : RExp) (σ : SymState), P.wf → TrUnique P e σ := by
   intro h
-  obtain ⟨_, _, h⟩ := (h P0 eFree σ0).2 _ (free_mem "a" false (.inl ⟨rfl, rfl⟩))
+  have hP : P0.wf := by simp [RExp.unit, RExp.varsBound]
+  obtain ⟨_, _, h⟩ := (h P0 eFree σ0 hP).2 _ (free_mem "a" false (.inl ⟨rfl, rfl⟩))
     _ (free_mem "y" true (.inr ⟨rfl, rfl⟩))
   have h : Option.Rel _ (some _) (some _) := h 1
   cases h with
