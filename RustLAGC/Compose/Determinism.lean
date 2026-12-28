@@ -9,7 +9,7 @@ import RustLAGC.Compose.SimStep
     hypothesis; it contains no `sorry`.
   - (55) is `Tr_dom_eq`, which is `sorry`.
 
-  The section `Counterexamples` proves that (53) needs its hypotheses on `e`, and that
+  The section `Counterexamples` proves that (53) needs each of its hypotheses on `e` and `σ`, and that
   (55) does not hold as stated.
 -/
 
@@ -22,7 +22,7 @@ open SymTrace
 
   `P.wf` ensures that all variables in the functions of `P` are bound, and that they contain no
   reference values. As `e` is an arbitrary expression and not a part of `P`, it has to satisfy both as
-  well, with its variables bound in `σ`: see `not_Tr_unique` and `not_Tr_unique_ref`. For a whole
+  well, with its variables bound in `σ`: see `not_Tr_unique_free` and `not_Tr_unique_ref`. For a whole
   program `P.wf` is enough, see `RProg.Tr_unique`. A dangling reference in `σ` would refer to the name
   that rule (38) may pick, see `not_Tr_unique_dangling`.
 
@@ -105,7 +105,12 @@ theorem Tr_dom_eq (P : RProg) (e : RExp) (σ : SymState) (sh : SymTrace)
     : ∃ σ', sh.last? = some σ' ∧ ∀ x, x ∈ σ.dom ↔ x ∈ σ'.dom := by
   sorry
 
-/-! ### Counterexamples for the current rules -/
+/-!
+  ### Counterexamples
+
+  Each of the hypotheses of `Tr_unique` on `e` and `σ` is necessary: (53) is false if any one of them is
+  dropped. (55) is false as stated.
+-/
 
 section Counterexamples
 
@@ -120,7 +125,7 @@ private theorem mem_eval_self {σ : SymState} {e : RExp} {used : BId → Bool} {
 private abbrev u1 := σ0.insert "a" tt
 private abbrev P0 : RProg := .prog [] (.func "main" [] .unit)
 
-/-! #### (53): free variables -/
+/-! #### (53) without `e.varsBound σ.dom` -/
 
 /-- `{ let x = true; return y }` -/
 private abbrev eFree : RExp := .block [.decl "x" (.v (.b true))] (.ret (.x "y"))
@@ -151,14 +156,14 @@ private theorem free_mem (X : LVar) (b : Bool)
 
 /--
   (53) is false for `{ let x = true; return y }` in the empty state: `y` is neither in the state nor
-  declared, so rule (38) can rename `x` to `y`. The program itself is well-formed, so `P.wf` does not
-  replace the hypothesis `e.varsBound σ.dom` in `Tr_unique`.
+  declared, so rule (38) can rename `x` to `y`. So `Tr_unique` needs `e.varsBound σ.dom`.
 -/
-theorem not_Tr_unique
-    : ¬ ∀ (P : RProg) (e : RExp) (σ : SymState), P.wf → TrUnique P e σ := by
+theorem not_Tr_unique_free
+    : ¬ ∀ (P : RProg) (e : RExp) (σ : SymState),
+          P.wf → e.isSource → σ.refsBound → TrUnique P e σ := by
   intro h
   have hP : P0.wf := by simp [RExp.unit, RExp.varsBound, RExp.isSource]
-  obtain ⟨_, _, h⟩ := (h P0 eFree σ0 hP).2 _ (free_mem "a" false (.inl ⟨rfl, rfl⟩))
+  obtain ⟨_, _, h⟩ := (h P0 eFree σ0 hP (by simp [RExp.isSource]) (by simp)).2 _ (free_mem "a" false (.inl ⟨rfl, rfl⟩))
     _ (free_mem "y" true (.inr ⟨rfl, rfl⟩)) 2
   have h : Option.Rel _ (some _) (some _) := h 1 (by omega)
   cases h with
@@ -166,152 +171,7 @@ theorem not_Tr_unique
       obtain ⟨r, _, _, _, h⟩ := h.1
       simp at h
 
-/-! #### Calls -/
-
-private abbrev i0 : CId := ⟨0⟩
-private abbrev i1 : CId := ⟨1⟩
-private abbrev fnId : RFunc := .func "id" ["n"] (.ret (.x "n"))
-private abbrev P1 : RProg := .prog [fnId] (.func "main" [] .unit)
-private abbrev σ1 := σ0.insert "X" (.val (.z 3))
-private abbrev σ2 := σ1.insert "Y" (.val (.z 3))
-
-private abbrev callTr (i : CId) : SymTrace :=
-  [
-    .event σ0 (.invEv "id" i [.z 3]) σ0,
-    .event σ0 (.invREv "id" i [.val (.z 3)]) σ1,
-    .event σ1 (.retEv (.z 3)) σ1,
-    .event σ1 (.compREv i (.val (.z 3))) σ2
-  ]
-
-/-- `id(3)` for `fn id(n) { return n }`. There is no block and no declaration. -/
-private theorem call_mem (i : CId) (hi : i = i0 ∨ i = i1)
-    : .ofList (callTr i) ∈ TrLim P1 (.call "id" [.v (.z 3)]) σ0 := by
-  have hw : ∀ n ≤ 4, wf ((callTr i).take n) := by
-    rcases hi with rfl | rfl <;> decide
-  refine .inl ⟨_, ⟨[⟨.v (.z 3)⟩], stepN_steps (n := 6) ?_, final_value ?_⟩, rfl⟩
-  · refine ⟨⟨(callTr i).take 1, [⟨.get i⟩]⟩,
-        .eval rfl (by decide) ⟨[.event σ0 (.invEv "id" i [.z 3]) σ0], .empty, ?_, rfl, rfl, hw 1 (by omega)⟩,
-      ⟨(callTr i).take 2, [⟨.ret (.x "X")⟩, ⟨.get i⟩]⟩,
-        .call (foo := fnId) rfl (by simp) ⟨invREvX σ0 "id" i ["X"],
-          ⟨[("X", .z 3)].toAssocList, by decide⟩,
-          ⟨i, ["X"], by decide, by decide, by decide, by simp [RExp.declVars], by simp [RExp.rename]⟩, rfl, rfl,
-          hw 2 (by omega)⟩,
-      ⟨(callTr i).take 2, [⟨.ret (.v (.z 3))⟩, ⟨.get i⟩]⟩,
-        .silent (hw 2 (by omega)) rfl rfl ?_,
-      ⟨(callTr i).take 3, [⟨.unit⟩, ⟨.get i⟩]⟩,
-        .eval rfl rfl ⟨[.event σ1 (.retEv (.z 3)) σ1], .empty, ?_, rfl, rfl, hw 3 (by omega)⟩,
-      ⟨callTr i, [⟨.x "Y"⟩]⟩,
-        .ret rfl rfl ⟨compREvX σ1 i "Y", ⟨[("Y", .z 3)].toAssocList, by decide⟩, ?_, rfl, rfl,
-          hw 4 (by omega)⟩,
-      _, .silent (hw 4 (by omega)) rfl rfl ?_, rfl⟩
-    · rw [eval_eq_nextExp _ _ (by simp)]; simp [nextExp, evalBase]
-    · rw [eval_eq_nextExp _ _ (by simp)]; simp [nextExp, evalBase]
-    · rw [eval_eq_nextExp _ _ (by simp)]; simp [nextExp, evalBase]
-    · rw [eval_eq_nextExp _ _ (by simp)]; simp [nextExp, evalBase]
-    · rw [eval_eq_nextExp _ _ (by simp)]; simp [nextExp, evalBase]
-  · intro _ _ _ h; cases h
-
--- The call identifier is arbitrary (rule (32)), but it does not matter modulo renaming.
-example : (LimTrace.ofList (callTr i0)).eqModR (.ofList (callTr i1)) σ0.dom := by
-  let κ : CId → CId := fun i => if i = i0 then i1 else if i = i1 then i0 else i
-  have hκ : ∀ i, κ (κ i) = i := by intro i; simp only [κ]; grind
-  let r : Renaming := ⟨fun y => y, fun y => y, fun y => y, fun y => y, κ, κ⟩
-  have hr : r.bijective := ⟨fun _ _ h => h, fun y => ⟨y, rfl⟩, fun _ _ h => h, fun y => ⟨y, rfl⟩,
-    fun _ => rfl, fun _ => rfl, fun x y h => by rw [← hκ x, ← hκ y]; exact congrArg κ h,
-    fun y => ⟨κ y, hκ y⟩, hκ⟩
-  have hev : ∀ ev : EventMarker, ev.eqModR (ev.rename r) σ0.dom κ := fun ev => ⟨r, hr, rfl, fun _ _ => rfl, rfl⟩
-  have el : ∀ (σ : SymState) (ev : EventMarker) (σ' : SymState), TraceElem.eqModR κ σ0.dom (.event σ ev σ') (.event σ (ev.rename r) σ') :=
-    fun σ ev σ' => ⟨hev ev, .refl σ _, .refl σ' _⟩
-  refine fun _ => ⟨r, hr, fun i _ => ?_⟩
-  match i with
-  | 0 =>
-      exact .some
-        (by simpa [r, κ, -SymState.empty] using el σ0 (.invEv "id" i0 [.z 3]) σ0)
-  | 1 =>
-      exact .some
-        (by simpa [r, κ, -SymState.empty] using el σ0 (.invREv "id" i0 [.val (.z 3)]) σ1)
-  | 2 => exact .some (by simpa [r, κ, -SymState.empty] using el σ1 (.retEv (.z 3)) σ1)
-  | 3 =>
-      exact .some
-        (by simpa [r, κ, -SymState.empty] using el σ1 (.compREv i0 (.val (.z 3))) σ2)
-  | n + 4 => exact .none
-
-/-! #### (53): borrow identifiers -/
-
-private abbrev v0 := (σ0.insert "x" (.val (.z 1))).insert "r" (.val (.tuple []))
-
-private abbrev refTr (b : BId) : SymTrace :=
-  [.state v0, .state (v0.insert "r" (.val (.refS (.pV "x") b)))]
-
-private theorem ref_mem (b : BId) (hb : b = ⟨"0"⟩ ∨ b = ⟨"1"⟩)
-    : .ofList (refTr b) ∈ TrLim P0 (.assign (.x "r") (.refS (.x "x"))) v0 := by
-  have hw : wf (refTr b) := by rcases hb with rfl | rfl <;> decide
-  refine .inl ⟨_, ⟨[⟨.unit⟩], stepN_steps (n := 2) ?_, final_value ?_⟩, rfl⟩
-  · refine ⟨⟨_, [⟨.assign (.x "r") (.v (.refS (.pV "x") b))⟩]⟩,
-        .silent (σ := v0) (by decide) rfl (by decide) ?_,
-      _, .update (σ := v0) (by decide) rfl (by decide) ?_ hw, rfl⟩
-    · rw [eval_eq_nextExp _ _ (by simp)]
-      simp [nextExp, evalBase, replaceCont, Config.containsBId, RExp.containsBId,
-        SymTrace.returned?]
-    · rw [eval_eq_nextExp _ _ (by simp)]; simp [nextExp, evalBase]
-  · intro _ _ _ h; cases h
-
--- The borrow identifier is arbitrary (rule (14)), but it does not matter modulo renaming.
-example : (LimTrace.ofList (refTr ⟨"0"⟩)).eqModR (.ofList (refTr ⟨"1"⟩)) v0.dom := by
-  let β : BId → BId := fun b => if b = ⟨"0"⟩ then ⟨"1"⟩ else if b = ⟨"1"⟩ then ⟨"0"⟩ else b
-  have hβ : ∀ b, β (β b) = b := by intro b; simp only [β]; grind
-  let r : Renaming := ⟨fun y => y, fun y => y, β, β, fun y => y, fun y => y⟩
-  have hr : r.bijective := ⟨fun _ _ h => h, fun y => ⟨y, rfl⟩,
-    fun x y h => by rw [← hβ x, ← hβ y]; exact congrArg β h, fun y => ⟨β y, hβ y⟩,
-    fun _ => rfl, hβ, fun _ _ h => h, fun y => ⟨y, rfl⟩, fun _ => rfl⟩
-  refine fun _ => ⟨.id, by simp, fun i _ => ?_⟩
-  match i with
-  | 0 => exact .some (.refl v0 _)
-  | 1 =>
-      refine .some ⟨r, hr, fun _ _ => rfl, fun x hx => ⟨hx, ?_⟩, fun x hx => ⟨hx, ?_⟩⟩
-      all_goals
-        have hx : x = "r" ∨ x = "x" := by simpa using hx
-        rcases hx with rfl | rfl <;> simp [r, β, Place.rename]
-  | n + 2 => exact .none
-
-/-! #### (53): no capture by a pattern -/
-
-/-- `fn f(n) { return match 5 { y => n } }` -/
-private abbrev fnF : RFunc :=
-  .func "f" ["n"] (.ret (.mtch (.v (.z 5)) [⟨.pv "y", .x "n"⟩]))
-
--- Rule (34) cannot rename `n` to `y` ...
-example (σ : SymState) (τ : SymTrace) (m : ContMarker) (h : (τ, m) ∈ evalFn σ fnF)
-    : ∃ X, X ∉ σ.dom ∧ X ≠ "y" ∧ m = ⟨.ret (.mtch (.v (.z 5)) [⟨.pv "y", .x X⟩])⟩ := by
-  obtain ⟨i, Xs, hlen, hdom, -, hfr, h⟩ := h
-  obtain ⟨-, rfl⟩ := Prod.mk.inj h
-  match Xs, hlen with
-  | [X], _ =>
-      exact ⟨
-        X,
-        by simpa [-SymState.dom] using hdom,
-        by simpa [RExp.declVars] using (hfr X (by simp)).2,
-        by simp [RExp.rename, RArm.rename]
-      ⟩
-
--- ... and rule (31) does not overwrite any variable, so `f(3)` returns the value of `X`, which is 3.
-example (σ : SymState) (X : LVar) (hX : X ∈ σ.dom) (τ : SymTrace) (m : ContMarker)
-    (h : (τ, m) ∈ eval σ (.ret (.mtch (.v (.z 5)) [⟨.pv "y", .x X⟩]))) (hy : X ≠ "y")
-    : m = ⟨.ret (.x X)⟩
-      ∧ ∃ Y, Y ≠ X ∧ τ = [.state σ, .state (σ.insert Y (.val (.z 5)))] := by
-  rw [eval_eq_nextExp _ _ (by simp)] at h
-  simp only [nextExp, RExp.isValue, RExp.asValue, Option.isSome_some, Option.isSome_none,
-    ite_true, Bool.false_eq_true, ite_false, evalBase, patMatch, matchArm, replaceCont]
-    at h
-  obtain ⟨_, ⟨Xs, σ', hlen, hfr, -, hm, rfl⟩, h⟩ := h
-  obtain ⟨rfl, rfl⟩ := Prod.mk.inj h
-  match Xs, hlen with
-  | [Y], _ =>
-      simp [patMatch] at hm
-      subst hm
-      exact ⟨by simp [RExp.rename, hy], Y, fun h => (hfr Y (by simp)).1 (h ▸ hX), rfl⟩
-
-/-! #### (53): dangling references in the initial state -/
+/-! #### (53) without `σ.refsBound` -/
 
 private abbrev d0 := σ0.insert "r" (.val (.refS (.pV "a") ⟨"0"⟩))
 
@@ -349,7 +209,8 @@ private theorem dang_ne : ¬ (d0.insert "a" tt).eqModR (d0.insert "c" tt) ["r"] 
 
 /--
   (53) is false for `{ let x = true; () }` if the state contains a reference to a variable `a` that is
-  not in the state: rule (38) can rename `x` to `a`, and the reference then refers to `x`.
+  not in the state: rule (38) can rename `x` to `a`, and the reference then refers to `x`. So `Tr_unique`
+  needs `σ.refsBound`.
 -/
 theorem not_Tr_unique_dangling
     : ¬ ∀ (P : RProg) (e : RExp) (σ : SymState),
@@ -363,7 +224,7 @@ theorem not_Tr_unique_dangling
   | some h =>
       exact dang_ne h
 
-/-! #### (53): reference values in the expression -/
+/-! #### (53) without `e.isSource` -/
 
 private abbrev s0 := σ0.insert "r" (.val (.tuple []))
 
@@ -417,6 +278,46 @@ theorem not_Tr_unique_ref
 
 /-! #### (55): variables that no block drops -/
 
+private abbrev i0 : CId := ⟨0⟩
+private abbrev fnId : RFunc := .func "id" ["n"] (.ret (.x "n"))
+private abbrev P1 : RProg := .prog [fnId] (.func "main" [] .unit)
+private abbrev σ1 := σ0.insert "X" (.val (.z 3))
+private abbrev σ2 := σ1.insert "Y" (.val (.z 3))
+
+private abbrev callTr : SymTrace :=
+  [
+    .event σ0 (.invEv "id" i0 [.z 3]) σ0,
+    .event σ0 (.invREv "id" i0 [.val (.z 3)]) σ1,
+    .event σ1 (.retEv (.z 3)) σ1,
+    .event σ1 (.compREv i0 (.val (.z 3))) σ2
+  ]
+
+/-- `id(3)` for `fn id(n) { return n }`. There is no block and no declaration. -/
+private theorem call_mem : .ofList callTr ∈ TrLim P1 (.call "id" [.v (.z 3)]) σ0 := by
+  have hw : ∀ n ≤ 4, wf (callTr.take n) := by decide
+  refine .inl ⟨_, ⟨[⟨.v (.z 3)⟩], stepN_steps (n := 6) ?_, final_value ?_⟩, rfl⟩
+  · refine ⟨⟨callTr.take 1, [⟨.get i0⟩]⟩,
+        .eval rfl (by decide) ⟨[.event σ0 (.invEv "id" i0 [.z 3]) σ0], .empty, ?_, rfl, rfl, hw 1 (by omega)⟩,
+      ⟨callTr.take 2, [⟨.ret (.x "X")⟩, ⟨.get i0⟩]⟩,
+        .call (foo := fnId) rfl (by simp) ⟨invREvX σ0 "id" i0 ["X"],
+          ⟨[("X", .z 3)].toAssocList, by decide⟩,
+          ⟨i0, ["X"], by decide, by decide, by decide, by simp [RExp.declVars], by simp [RExp.rename]⟩, rfl, rfl,
+          hw 2 (by omega)⟩,
+      ⟨callTr.take 2, [⟨.ret (.v (.z 3))⟩, ⟨.get i0⟩]⟩,
+        .silent (hw 2 (by omega)) rfl rfl ?_,
+      ⟨callTr.take 3, [⟨.unit⟩, ⟨.get i0⟩]⟩,
+        .eval rfl rfl ⟨[.event σ1 (.retEv (.z 3)) σ1], .empty, ?_, rfl, rfl, hw 3 (by omega)⟩,
+      ⟨callTr, [⟨.x "Y"⟩]⟩,
+        .ret rfl rfl ⟨compREvX σ1 i0 "Y", ⟨[("Y", .z 3)].toAssocList, by decide⟩, ?_, rfl, rfl,
+          hw 4 (by omega)⟩,
+      _, .silent (hw 4 (by omega)) rfl rfl ?_, rfl⟩
+    · rw [eval_eq_nextExp _ _ (by simp)]; simp [nextExp, evalBase]
+    · rw [eval_eq_nextExp _ _ (by simp)]; simp [nextExp, evalBase]
+    · rw [eval_eq_nextExp _ _ (by simp)]; simp [nextExp, evalBase]
+    · rw [eval_eq_nextExp _ _ (by simp)]; simp [nextExp, evalBase]
+    · rw [eval_eq_nextExp _ _ (by simp)]; simp [nextExp, evalBase]
+  · intro _ _ _ h; cases h
+
 /--
   (55) is false for `id(3)`: the parameter from rule (34) and the result from rule (36) stay in the
   final state. Neither belongs to a block, so changing rule (40) does not affect this.
@@ -426,7 +327,7 @@ theorem not_Tr_dom_eq_call
           .ofList sh ∈ TrLim P1 (.call "id" [.v (.z 3)]) σ0
           → ∃ σ', sh.last? = some σ' ∧ ∀ x, x ∈ σ0.dom ↔ x ∈ σ'.dom := by
   intro h
-  obtain ⟨σ', hl, hd⟩ := h _ (call_mem i0 (.inl rfl))
+  obtain ⟨σ', hl, hd⟩ := h _ call_mem
   cases hl
   exact absurd ((hd "Y").mpr (by decide)) (by decide)
 
