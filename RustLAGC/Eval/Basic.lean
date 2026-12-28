@@ -621,7 +621,14 @@ example
   constructor
   · rintro ⟨i, Xs, hlen, hdom, hnd, hfr, rfl⟩
     match Xs, hlen with
-    | [X], _ => exact ⟨i, X, by simpa using hdom, by simpa [RExp.declVars, RExp.unit] using hfr, rfl⟩
+    | [X], _ =>
+        exact ⟨
+          i,
+          X,
+          by simpa using hdom,
+          by simpa [RExp.declVars, RExp.unit] using hfr,
+          rfl
+        ⟩
   · rintro ⟨i, X, hX, hfr, rfl⟩
     exact ⟨i, [X], rfl, by simpa using hX, by simp, by simpa [RExp.declVars, RExp.unit] using hfr, rfl⟩
 
@@ -791,11 +798,16 @@ example (σ : SymState)
   · rintro ⟨Xs, σ', hlen, hfr, -, hm, rfl⟩
     match Xs, hlen with
     | [Y], _ =>
-      obtain ⟨h1, h2, h3⟩ := hfr Y (by simp)
-      simp [patMatch] at hm
-      subst hm
-      exact ⟨Y, h1, by simpa using h2, by simpa [RExp.declVars] using h3,
-        by simp [RExp.rename, RStmt.rename]⟩
+        obtain ⟨h1, h2, h3⟩ := hfr Y (by simp)
+        simp [patMatch] at hm
+        subst hm
+        exact ⟨
+          Y,
+          h1,
+          by simpa using h2,
+          by simpa [RExp.declVars] using h3,
+          by simp [RExp.rename, RStmt.rename]
+        ⟩
   · rintro ⟨Y, h1, h2, h3, rfl⟩
     refine ⟨[Y], _, rfl, ?_, by simp, by simp [patMatch]; rfl,
       by simp [RExp.rename, RStmt.rename]⟩

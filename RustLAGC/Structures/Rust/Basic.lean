@@ -570,7 +570,13 @@ def RExp.varsBound (e : RExp) (bs : List RVar) : Bool :=
   match e with
   | .v _ | .get _ | .panic | .cont _ => true
   | .x y => y ∈ bs
-  | .not e | .refS e | .refM e | .ret e | .loop _ e | .brk _ e | .enumerate e _
+  | .not e
+  | .refS e
+  | .refM e
+  | .ret e
+  | .loop _ e
+  | .brk _ e
+  | .enumerate e _
   | .tplField e _ => e.varsBound bs
   | .op e1 _ e2 | .assign e1 e2 | .index e1 e2 | .lframe _ e1 e2 =>
       e1.varsBound bs && e2.varsBound bs
@@ -610,16 +616,24 @@ def RExp.isSource (e : RExp) : Bool :=
   | .v vl => !vl.hasRef
   | .get _ => false
   | .x _ | .panic | .cont _ => true
-  | .not e | .refS e | .refM e | .ret e | .loop _ e | .brk _ e | .enumerate e _
+  | .not e
+  | .refS e
+  | .refM e
+  | .ret e
+  | .loop _ e
+  | .brk _ e
+  | .enumerate e _
   | .tplField e _ => e.isSource
-  | .op e1 _ e2 | .assign e1 e2 | .index e1 e2 | .lframe _ e1 e2 => e1.isSource && e2.isSource
+  | .op e1 _ e2 | .assign e1 e2 | .index e1 e2 | .lframe _ e1 e2 =>
+      e1.isSource && e2.isSource
   | .ife e1 e2 e3 => e1.isSource && e2.isSource && e3.isSource
   | .arr es | .tuple es | .call _ es => es.attach.all (fun ⟨e, _⟩ => e.isSource)
   | .block [] e => e.isSource
   | .block (.decl _ e1 :: s) e | .block (.expr e1 :: s) e =>
       e1.isSource && (RExp.block s e).isSource
   | .mtch e arms =>
-      e.isSource && arms.attach.all (fun ⟨⟨pat, body⟩, _⟩ => pat.isSource && body.isSource)
+      e.isSource
+      && arms.attach.all (fun ⟨⟨pat, body⟩, _⟩ => pat.isSource && body.isSource)
 termination_by e
 decreasing_by
   all_goals simp_wf
@@ -769,24 +783,32 @@ section Examples
 -- `{ let x = true; x }` and `{ let x = y; x }`
 example : (RExp.block [.decl "x" (.v (.b true))] (.x "x")).varsBound [] := by
   simp [RExp.varsBound]
+
 example : ¬ (RExp.block [.decl "x" (.x "y")] (.x "x")).varsBound [] := by
   simp [RExp.varsBound]
 
 -- `{ { let x = true; x }; x }`: the scope of `x` ends with the inner block
 example
-    : ¬ (RExp.block [.expr (.block [.decl "x" (.v (.b true))] (.x "x"))] (.x "x")).varsBound [] := by
+    : ¬ (RExp.block [.expr (.block [.decl "x" (.v (.b true))] (.x "x"))]
+          (.x "x")).varsBound
+          [] := by
   simp [RExp.varsBound]
 
 -- `match 5 { y => y + n }` for a parameter `n`, and `match 5 { y | _ => y }`
 example
-    : (RExp.mtch (.v (.z 5)) [⟨.pv "y", .op (.x "y") .add (.x "n")⟩]).varsBound ["n"] := by
+    : (RExp.mtch (.v (.z 5)) [⟨.pv "y", .op (.x "y") .add (.x "n")⟩]).varsBound
+        ["n"] := by
   simp [RExp.varsBound]
+
 example : ¬ (RExp.mtch (.v (.z 5)) [⟨.or (.pv "y") .wild, .x "y"⟩]).varsBound [] := by
   simp [RExp.varsBound]
 
 -- `match &x { &x => 1 }` where the pattern fixes the borrow identifier, and `(&x, 1)`
-example : ¬ (RExp.mtch (.refS (.x "x")) [⟨.v (.refS (.pV "x") ⟨"0"⟩), .v (.z 1)⟩]).isSource := by
+example
+    : ¬ (RExp.mtch (.refS (.x "x"))
+          [⟨.v (.refS (.pV "x") ⟨"0"⟩), .v (.z 1)⟩]).isSource := by
   simp [RExp.isSource]
+
 example : (RExp.tuple [.refS (.x "x"), .v (.z 1)]).isSource := by
   simp [RExp.isSource]
 

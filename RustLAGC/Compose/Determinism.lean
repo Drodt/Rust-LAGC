@@ -342,7 +342,8 @@ private abbrev P0 : RProg := .prog [] (.func "main" [] .unit)
 /-- `{ let x = true; return y }` -/
 private abbrev eFree : RExp := .block [.decl "x" (.v (.b true))] (.ret (.x "y"))
 
-private theorem free_mem (X : LVar) (b : Bool) (h : X = "a" ∧ b = false ∨ X = "y" ∧ b = true)
+private theorem free_mem (X : LVar) (b : Bool)
+    (h : X = "a" ∧ b = false ∨ X = "y" ∧ b = true)
     : .ofList [.state σ0, .event (σ0.insert X tt) (.retEv (.b b)) (σ0.insert X tt)]
       ∈ TrLim P0 eFree σ0 := by
   refine .inl ⟨_, ⟨[⟨.block [] .unit⟩], stepN_steps (n := 3) ?_, ?_⟩, rfl⟩
@@ -501,16 +502,22 @@ example (σ : SymState) (τ : SymTrace) (m : ContMarker) (h : (τ, m) ∈ evalFn
   obtain ⟨-, rfl⟩ := Prod.mk.inj h
   match Xs, hlen with
   | [X], _ =>
-      exact ⟨X, by simpa [-SymState.dom] using hdom, by simpa [RExp.declVars] using (hfr X (by simp)).2,
-        by simp [RExp.rename, RArm.rename]⟩
+      exact ⟨
+        X,
+        by simpa [-SymState.dom] using hdom,
+        by simpa [RExp.declVars] using (hfr X (by simp)).2,
+        by simp [RExp.rename, RArm.rename]
+      ⟩
 
 -- ... and rule (31) does not overwrite any variable, so `f(3)` returns the value of `X`, which is 3.
 example (σ : SymState) (X : LVar) (hX : X ∈ σ.dom) (τ : SymTrace) (m : ContMarker)
     (h : (τ, m) ∈ eval σ (.ret (.mtch (.v (.z 5)) [⟨.pv "y", .x X⟩]))) (hy : X ≠ "y")
-    : m = ⟨.ret (.x X)⟩ ∧ ∃ Y, Y ≠ X ∧ τ = [.state σ, .state (σ.insert Y (.val (.z 5)))] := by
+    : m = ⟨.ret (.x X)⟩
+      ∧ ∃ Y, Y ≠ X ∧ τ = [.state σ, .state (σ.insert Y (.val (.z 5)))] := by
   rw [eval_eq_nextExp _ _ (by simp)] at h
-  simp only [nextExp, RExp.isValue, RExp.asValue, Option.isSome_some, Option.isSome_none, ite_true,
-    Bool.false_eq_true, ite_false, evalBase, patMatch, matchArm, replaceCont] at h
+  simp only [nextExp, RExp.isValue, RExp.asValue, Option.isSome_some, Option.isSome_none,
+    ite_true, Bool.false_eq_true, ite_false, evalBase, patMatch, matchArm, replaceCont]
+    at h
   obtain ⟨_, ⟨Xs, σ', hlen, hfr, -, hm, rfl⟩, h⟩ := h
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj h
   match Xs, hlen with
@@ -537,12 +544,16 @@ private theorem refMatch_final (n : Int) : Final P0 ⟨refMatchTr n, [⟨.unit�
 private theorem refMatch_mem1
     : .ofList (refMatchTr 1) ∈ TrLim P0 (.ret (refMatch (.refS (.x "x")))) w0 := by
   refine .inl ⟨_, ⟨_, stepN_steps (n := 3) ?_, refMatch_final 1⟩, rfl⟩
-  refine ⟨⟨[.state w0], [⟨.ret (refMatch (.v (.refS (.pV "x") ⟨"0"⟩)))⟩]⟩,
-      .silent (σ := w0) (by decide) rfl rfl ?_,
+  refine ⟨
+    ⟨[.state w0], [⟨.ret (refMatch (.v (.refS (.pV "x") ⟨"0"⟩)))⟩]⟩,
+    .silent (σ := w0) (by decide) rfl rfl ?_,
     ⟨[.state w0, .state w0], [⟨.ret (.v (.z 1))⟩]⟩,
-      .update (σ := w0) (by decide) rfl rfl ?_ (by decide),
-    _, .eval (σ := w0) rfl rfl
-      ⟨[.event w0 (.retEv (.z 1)) w0], .empty, ?_, rfl, rfl, by decide⟩, rfl⟩
+    .update (σ := w0) (by decide) rfl rfl ?_ (by decide),
+    _,
+    .eval (σ := w0) rfl rfl
+      ⟨[.event w0 (.retEv (.z 1)) w0], .empty, ?_, rfl, rfl, by decide⟩,
+    rfl
+  ⟩
   · rw [eval_eq_nextExp _ _ (by simp)]; simp [nextExp, evalBase, replaceCont]
   · rw [eval_eq_nextExp _ _ (by simp)]; simp [nextExp, evalBase, matchArm, replaceCont]
   · rw [eval_eq_nextExp _ _ (by simp)]; simp [nextExp, evalBase]
@@ -550,14 +561,18 @@ private theorem refMatch_mem1
 private theorem refMatch_mem2
     : .ofList (refMatchTr 2) ∈ TrLim P0 (.ret (refMatch (.refS (.x "x")))) w0 := by
   refine .inl ⟨_, ⟨_, stepN_steps (n := 4) ?_, refMatch_final 2⟩, rfl⟩
-  refine ⟨⟨[.state w0], [⟨.ret (refMatch (.v (.refS (.pV "x") ⟨"1"⟩)))⟩]⟩,
-      .silent (σ := w0) (by decide) rfl rfl ?_,
+  refine ⟨
+    ⟨[.state w0], [⟨.ret (refMatch (.v (.refS (.pV "x") ⟨"1"⟩)))⟩]⟩,
+    .silent (σ := w0) (by decide) rfl rfl ?_,
     ⟨[.state w0], [⟨.ret (.mtch (.v (.refS (.pV "x") ⟨"1"⟩)) [⟨.wild, .v (.z 2)⟩])⟩]⟩,
-      .silent (σ := w0) (by decide) rfl rfl ?_,
+    .silent (σ := w0) (by decide) rfl rfl ?_,
     ⟨[.state w0, .state w0], [⟨.ret (.v (.z 2))⟩]⟩,
-      .update (σ := w0) (by decide) rfl rfl ?_ (by decide),
-    _, .eval (σ := w0) rfl rfl
-      ⟨[.event w0 (.retEv (.z 2)) w0], .empty, ?_, rfl, rfl, by decide⟩, rfl⟩
+    .update (σ := w0) (by decide) rfl rfl ?_ (by decide),
+    _,
+    .eval (σ := w0) rfl rfl
+      ⟨[.event w0 (.retEv (.z 2)) w0], .empty, ?_, rfl, rfl, by decide⟩,
+    rfl
+  ⟩
   · rw [eval_eq_nextExp _ _ (by simp)]; simp [nextExp, evalBase, replaceCont]
   · rw [eval_eq_nextExp _ _ (by simp)]; simp [nextExp, evalBase, replaceCont]
   · rw [eval_eq_nextExp _ _ (by simp)]; simp [nextExp, evalBase, matchArm, replaceCont]
