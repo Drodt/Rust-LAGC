@@ -69,6 +69,13 @@ def range (σ : SymState) : List SVal :=
 def containsBId (σ : SymState) (b : BId) :=
   σ.range.any (fun x => x.containsBId b)
 
+/-- References in the state only refer to variables of the state, i.e. no reference is dangling. -/
+@[simp]
+def refsBound (σ : SymState) : Bool :=
+  σ.range.all fun
+    | .sym => true
+    | .val v => v.refVars.all (· ∈ σ.dom)
+
 end SymState
 
 instance : Inhabited SymState where

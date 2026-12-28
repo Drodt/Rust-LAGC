@@ -54,13 +54,38 @@ def TraceElem.eqModR (κ : CId → CId) (xs : List LVar)
 def LimTrace.eqModRWith (κ : CId → CId) (t1 t2 : LimTrace) (xs : List LVar) : Prop :=
   ∀ i, Option.Rel (TraceElem.eqModR κ xs) (t1 i) (t2 i)
 
+/--
+  Def. 3.22 for finite and infinite traces: all prefixes are equal modulo renaming.
+
+  A single renaming for the whole trace is too strict for an infinite one: a run with infinitely many
+  calls may use the call identifiers 0, 1, 2, … or 1, 2, 3, …, which no bijection relates.
+-/
 def LimTrace.eqModR (t1 t2 : LimTrace) (xs : List LVar) : Prop :=
-  ∃ r : Renaming, r.bijective ∧ t1.eqModRWith r.call t2 xs
+  ∀ n, ∃ r : Renaming,
+    r.bijective ∧ ∀ i < n, Option.Rel (TraceElem.eqModR r.call xs) (t1 i) (t2 i)
 
 /-- On finite traces, `LimTrace.eqModR` is `SymTrace.eqModR`. -/
 theorem LimTrace.eqModR_ofList (sh1 sh2 : SymTrace) (h1 : sh1.isConcrete)
     (h2 : sh2.isConcrete) (xs : List LVar)
     : (ofList sh1).eqModR (ofList sh2) xs ↔ SymTrace.eqModR sh1 sh2 h1 h2 xs := by
+  have prefixes : (ofList sh1).eqModR (ofList sh2) xs
+      ↔ ∃ r : Renaming, r.bijective ∧ (ofList sh1).eqModRWith r.call (ofList sh2) xs := by
+    refine ⟨fun h => ?_, fun ⟨r, hr, h⟩ n => ⟨r, hr, fun i _ => h i⟩⟩
+    obtain ⟨r, hr, h⟩ := h (sh1.length + 1)
+    refine ⟨r, hr, fun i => ?_⟩
+    by_cases hi : i < sh1.length + 1
+    · exact h i hi
+    · have hl := h sh1.length (by omega)
+      simp only [ofList] at hl ⊢
+      rw [List.getElem?_eq_none (l := sh1) le_rfl] at hl
+      have hl : sh2.length ≤ sh1.length := by
+        cases h2 : sh2[sh1.length]? with
+        | none => exact List.getElem?_eq_none_iff.mp h2
+        | some b => rw [h2] at hl; cases hl
+      rw [List.getElem?_eq_none (by omega), List.getElem?_eq_none (by omega)]
+      exact .none
+  rw [prefixes]
+  clear prefixes
   refine exists_congr fun r => and_congr_right fun _ => ?_
   generalize r.call = κ
   have nil_cons : ∀ b t, ¬ (ofList []).eqModRWith κ (ofList (b :: t)) xs := fun b t h => by
@@ -101,7 +126,7 @@ theorem LimTrace.eqModR_ofList (sh1 sh2 : SymTrace) (h1 : sh1.isConcrete)
 /-! `LimTrace.eqModR` is an equivalence relation (Prop. 3.21 for traces). -/
 
 theorem LimTrace.eqModR.refl (t : LimTrace) (xs : List LVar) : t.eqModR t xs := by
-  refine ⟨.id, by simp, fun i => ?_⟩
+  refine fun _ => ⟨.id, by simp, fun i _ => ?_⟩
   cases t i with
   | none => exact .none
   | some a =>
@@ -112,9 +137,10 @@ theorem LimTrace.eqModR.refl (t : LimTrace) (xs : List LVar) : t.eqModR t xs := 
 
 theorem LimTrace.eqModR.symm {t1 t2 : LimTrace} {xs : List LVar} (h : t1.eqModR t2 xs)
     : t2.eqModR t1 xs := by
-  obtain ⟨r, hr, h⟩ := h
-  refine ⟨r.inv, r.inv_bij hr, fun i => ?_⟩
-  have h := h i
+  intro n
+  obtain ⟨r, hr, h⟩ := h n
+  refine ⟨r.inv, r.inv_bij hr, fun i hi => ?_⟩
+  have h := h i hi
   revert h
   generalize t1 i = a, t2 i = b
   rintro (h | _)
@@ -130,11 +156,12 @@ theorem LimTrace.eqModR.symm {t1 t2 : LimTrace} {xs : List LVar} (h : t1.eqModR 
 theorem LimTrace.eqModR.trans {t1 t2 t3 : LimTrace} {xs : List LVar}
     (h1 : t1.eqModR t2 xs) (h2 : t2.eqModR t3 xs)
     : t1.eqModR t3 xs := by
-  obtain ⟨r1, hr1, h1⟩ := h1
-  obtain ⟨r2, hr2, h2⟩ := h2
-  refine ⟨r1.compose r2, Renaming.compose_bij r1 r2 hr1 hr2, fun i => ?_⟩
-  have h1 := h1 i
-  have h2 := h2 i
+  intro n
+  obtain ⟨r1, hr1, h1⟩ := h1 n
+  obtain ⟨r2, hr2, h2⟩ := h2 n
+  refine ⟨r1.compose r2, Renaming.compose_bij r1 r2 hr1 hr2, fun i hi => ?_⟩
+  have h1 := h1 i hi
+  have h2 := h2 i hi
   revert h1 h2
   generalize t1 i = a, t2 i = b, t3 i = c
   rintro (h1 | _) h2
@@ -155,11 +182,11 @@ theorem LimTrace.eqModR.trans {t1 t2 t3 : LimTrace} {xs : List LVar}
 theorem LimTrace.eqModR.finite {t1 t2 : LimTrace} {xs : List LVar} (h : t1.eqModR t2 xs)
     (hf : t1.Finite)
     : t2.Finite := by
-  obtain ⟨_, _, h⟩ := h
   obtain ⟨sh, rfl⟩ := hf
   refine ⟨(List.range sh.length).map fun i => (t2 i).getD default, ?_⟩
   funext i
-  have := h i
+  obtain ⟨_, _, h⟩ := h (i + 1)
+  have := h i (by omega)
   simp only [ofList] at this ⊢
   by_cases hi : i < sh.length
   · rw [List.getElem?_eq_getElem hi] at this
@@ -286,10 +313,14 @@ def TrUnique (P : RProg) (e : RExp) (σ : SymState) : Prop :=
   `P.wf` ensures that all variables in the functions of `P` are bound, and that they contain no
   reference values. As `e` is an arbitrary expression and not a part of `P`, it has to satisfy both as
   well, with its variables bound in `σ`: see `not_Tr_unique` and `not_Tr_unique_ref`. For a whole
-  program `P.wf` is enough, see `RProg.Tr_unique`.
+  program `P.wf` is enough, see `RProg.Tr_unique`. A dangling reference in `σ` would refer to the name
+  that rule (38) may pick, see `not_Tr_unique_dangling`.
+
+  Not provable yet: rule (14) must not pick the borrow identifier of a reference that is only in the
+  expression or on the stack, see `not_Tr_unique_borrow`.
 -/
 theorem Tr_unique (P : RProg) (e : RExp) (σ : SymState) (hP : P.wf)
-    (he : e.varsBound σ.dom) (hs : e.isSource)
+    (he : e.varsBound σ.dom) (hs : e.isSource) (hσ : σ.refsBound)
     : TrUnique P e σ := by
   refine ⟨TrLim_nonempty P e σ, ?_⟩
   sorry
@@ -297,7 +328,8 @@ theorem Tr_unique (P : RProg) (e : RExp) (σ : SymState) (hP : P.wf)
 /-- (53) for the traces `Tr(P)` of a well-formed program. -/
 theorem RProg.Tr_unique (P : RProg) (hP : P.wf)
     : TrUnique P (.call P.main.iden []) SymState.empty :=
-  _root_.Tr_unique P _ _ hP (by simp [RExp.varsBound]) (by simp [RExp.isSource])
+  _root_.Tr_unique P _ _ hP (by simp [RExp.varsBound])
+    (by simp [RExp.isSource]) (by simp)
 
 /--
   Lemma 3.23, (54), as a consequence of (53).
@@ -376,8 +408,8 @@ theorem not_Tr_unique
   intro h
   have hP : P0.wf := by simp [RExp.unit, RExp.varsBound, RExp.isSource]
   obtain ⟨_, _, h⟩ := (h P0 eFree σ0 hP).2 _ (free_mem "a" false (.inl ⟨rfl, rfl⟩))
-    _ (free_mem "y" true (.inr ⟨rfl, rfl⟩))
-  have h : Option.Rel _ (some _) (some _) := h 1
+    _ (free_mem "y" true (.inr ⟨rfl, rfl⟩)) 2
+  have h : Option.Rel _ (some _) (some _) := h 1 (by omega)
   cases h with
   | some h =>
       obtain ⟨r, _, _, _, h⟩ := h.1
@@ -439,7 +471,7 @@ example : (LimTrace.ofList (callTr i0)).eqModR (.ofList (callTr i1)) σ0.dom := 
   have hev : ∀ ev : EventMarker, ev.eqModR (ev.rename r) σ0.dom κ := fun ev => ⟨r, hr, rfl, fun _ _ => rfl, rfl⟩
   have el : ∀ (σ : SymState) (ev : EventMarker) (σ' : SymState), TraceElem.eqModR κ σ0.dom (.event σ ev σ') (.event σ (ev.rename r) σ') :=
     fun σ ev σ' => ⟨hev ev, .refl σ _, .refl σ' _⟩
-  refine ⟨r, hr, fun i => ?_⟩
+  refine fun _ => ⟨r, hr, fun i _ => ?_⟩
   match i with
   | 0 =>
       exact .some
@@ -479,7 +511,7 @@ example : (LimTrace.ofList (refTr ⟨"0"⟩)).eqModR (.ofList (refTr ⟨"1"⟩))
   have hr : r.bijective := ⟨fun _ _ h => h, fun y => ⟨y, rfl⟩,
     fun x y h => by rw [← hβ x, ← hβ y]; exact congrArg β h, fun y => ⟨β y, hβ y⟩,
     fun _ => rfl, hβ, fun _ _ h => h, fun y => ⟨y, rfl⟩, fun _ => rfl⟩
-  refine ⟨.id, by simp, fun i => ?_⟩
+  refine fun _ => ⟨.id, by simp, fun i _ => ?_⟩
   match i with
   | 0 => exact .some (.refl v0 _)
   | 1 =>
@@ -587,12 +619,128 @@ theorem not_Tr_unique_ref
           P.wf → e.varsBound σ.dom → TrUnique P e σ := by
   intro h
   have hP : P0.wf := by simp [RExp.unit, RExp.varsBound, RExp.isSource]
-  obtain ⟨_, _, h⟩ := (h P0 _ w0 hP (by simp [RExp.varsBound])).2 _ refMatch_mem1 _ refMatch_mem2
-  have h : Option.Rel _ (some _) (some _) := h 1
+  obtain ⟨_, _, h⟩ := (h P0 _ w0 hP (by simp [RExp.varsBound])).2 _ refMatch_mem1 _ refMatch_mem2 2
+  have h : Option.Rel _ (some _) (some _) := h 1 (by omega)
   cases h with
   | some h =>
       obtain ⟨r, _, _, _, h⟩ := h.1
       simp at h
+
+/-! #### (53): borrow identifiers of references that are not yet in the state -/
+
+/-- `fn f(a, b) { return 1 }` -/
+private abbrev fnTwo : RFunc := .func "f" ["a", "b"] (.ret (.v (.z 1)))
+private abbrev P3 : RProg := .prog [fnTwo] (.func "main" [] .unit)
+private abbrev rf (b : String) : Val := .refS (.pV "x") ⟨b⟩
+private abbrev r1 (b : String) := (w0.insert "c" (.val (rf "0"))).insert "d" (.val (rf b))
+private abbrev twoTr (b : String) : SymTrace :=
+  [
+    .event w0 (.invEv "f" i0 [rf "0", rf b]) w0,
+    .event w0 (.invREv "f" i0 [.val (rf "0"), .val (rf b)]) (r1 b),
+    .event (r1 b) (.retEv (.z 1)) (r1 b),
+    .event (r1 b) (.compREv i0 (.val (.z 1))) ((r1 b).insert "e" (.val (.z 1)))
+  ]
+
+private theorem two_mem (b : String) (h : b = "0" ∨ b = "1")
+    : .ofList (twoTr b) ∈ TrLim P3 (.call "f" [.refS (.x "x"), .refS (.x "x")]) w0 := by
+  have hw : ∀ n ≤ 4, wf ((twoTr b).take n) := by rcases h with rfl | rfl <;> decide
+  refine .inl ⟨_, ⟨[⟨.v (.z 1)⟩], stepN_steps (n := 7) ?_, final_value ?_⟩, rfl⟩
+  · refine ⟨
+      ⟨[.state w0], [⟨.call "f" [.v (rf "0"), .refS (.x "x")]⟩]⟩,
+      .silent (σ := w0) (by decide) rfl rfl ?_,
+      ⟨[.state w0], [⟨.call "f" [.v (rf "0"), .v (rf b)]⟩]⟩,
+      .silent (σ := w0) (by decide) rfl rfl ?_,
+      ⟨(twoTr b).take 1, [⟨.get i0⟩]⟩,
+      .eval (σ := w0) rfl rfl
+        ⟨[.event w0 (.invEv "f" i0 [rf "0", rf b]) w0], .empty, ?_, rfl, rfl, hw 1 (by omega)⟩,
+      ⟨(twoTr b).take 2, [⟨.ret (.v (.z 1))⟩, ⟨.get i0⟩]⟩,
+      .call (σ := w0) (foo := fnTwo) rfl (by simp) ⟨invREvX w0 "f" i0 ["c", "d"],
+        ⟨[("c", rf "0"), ("d", rf b)].toAssocList, by simp⟩,
+        ⟨i0, ["c", "d"], by simp, by simp, by simp, by simp [RExp.declVars],
+          by simp [RExp.rename]⟩, ?_, ?_, hw 2 (by omega)⟩,
+      ⟨(twoTr b).take 3, [⟨.unit⟩, ⟨.get i0⟩]⟩,
+      .eval (σ := r1 b) rfl rfl
+        ⟨[.event (r1 b) (.retEv (.z 1)) (r1 b)], .empty, ?_, ?_, ?_, hw 3 (by omega)⟩,
+      ⟨twoTr b, [⟨.x "e"⟩]⟩,
+      .ret (σ := r1 b) rfl rfl
+        ⟨compREvX (r1 b) i0 "e", ⟨[("e", .z 1)].toAssocList, by simp⟩, ?_, ?_, ?_, hw 4 (by omega)⟩,
+      _,
+      .silent (σ := (r1 b).insert "e" (.val (.z 1))) (hw 4 (by omega)) rfl rfl ?_,
+      rfl
+    ⟩
+    all_goals rcases h with rfl | rfl
+    all_goals first
+      | rfl
+      | (rw [eval_eq_nextExp _ _ (by simp)]
+         simp [nextExp, splitExprList, evalBase, replaceCont])
+  · intro _ _ _ h; cases h
+
+/--
+  (53) is false for `f(&x, &x)`, although all hypotheses of `Tr_unique` hold. Rule (14) only requires
+  that the borrow identifier is not in the state. The first reference is only in the expression when the
+  second one is evaluated, so both can get the same identifier or different ones. The paper excludes
+  this: "two references created by different expressions are distinct".
+-/
+theorem not_Tr_unique_borrow
+    : ¬ ∀ (P : RProg) (e : RExp) (σ : SymState),
+          P.wf → e.varsBound σ.dom → e.isSource → σ.refsBound → TrUnique P e σ := by
+  intro h
+  have hP : P3.wf := by simp [RExp.unit, RExp.varsBound, RExp.isSource]
+  obtain ⟨_, _, h⟩ := (h P3 _ w0 hP (by simp [RExp.varsBound]) (by simp [RExp.isSource])
+    (by simp)).2 _ (two_mem "0" (.inl rfl)) _ (two_mem "1" (.inr rfl)) 1
+  have h : Option.Rel _ (some _) (some _) := h 0 (by omega)
+  cases h with
+  | some h =>
+      obtain ⟨r, _, _, _, h⟩ := h.1
+      simp at h
+      have := h.2.1.2.trans h.2.2.2.symm
+      exact absurd this (by decide)
+
+/-! #### (53): dangling references in the initial state -/
+
+private abbrev d0 := σ0.insert "r" (.val (.refS (.pV "a") ⟨"0"⟩))
+private theorem dang_mem (X : LVar) (hX : X = "a" ∨ X = "c")
+    : .ofList [.state d0, .state (d0.insert X tt)]
+      ∈ TrLim P0 (.block [.decl "x" (.v (.b true))] .unit) d0 := by
+  have hw : wf [.state d0, .state (d0.insert X tt)] := by rcases hX with rfl | rfl <;> decide
+  refine .inl ⟨_, ⟨[⟨.unit⟩], stepN_steps (n := 2) ?_, final_value ?_⟩, rfl⟩
+  · refine ⟨⟨_, [⟨.block [] .unit⟩]⟩, .update (σ := d0) (by decide) rfl rfl ?_ hw,
+      _, .silent (σ := d0.insert X tt) hw rfl rfl ?_, rfl⟩
+    · refine mem_eval_self (by simp [nextExp]) ?_
+      simp only [evalBase]
+      exact ⟨X, ⟨by rcases hX with rfl | rfl <;> decide, by simp [RExp.declVars, RExp.unit]⟩,
+        by simp [RExp.rename, RExp.unit]⟩
+    · rw [eval_eq_nextExp _ _ (by simp [RExp.unit])]; simp [nextExp, evalBase, RExp.unit]
+  · intro _ _ _ h; cases h
+
+/--
+  (53) is false for `{ let x = true; () }` if the state contains a reference to a variable `a` that is
+  not in the state: rule (38) can rename `x` to `a`, and the reference then refers to `x`.
+-/
+theorem not_Tr_unique_dangling
+    : ¬ ∀ (P : RProg) (e : RExp) (σ : SymState),
+          P.wf → e.varsBound σ.dom → e.isSource → TrUnique P e σ := by
+  intro h
+  have hP : P0.wf := by simp [RExp.unit, RExp.varsBound, RExp.isSource]
+  obtain ⟨_, _, h⟩ := (h P0 _ d0 hP (by simp [RExp.varsBound, RExp.unit])
+    (by simp [RExp.isSource, RExp.unit])).2 _ (dang_mem "a" (.inl rfl)) _ (dang_mem "c" (.inr rfl)) 2
+  have h : Option.Rel _ (some _) (some _) := h 1 (by omega)
+  cases h with
+  | some h =>
+      obtain ⟨r, hr, hx, h, _⟩ := h
+      have hrr : r.var "r" = "r" := hx "r" (by decide)
+      have h1 := (h "r" (by decide)).2
+      rw [hrr] at h1
+      simp at h1
+      have h1 : r.varInv "a" = "a" := h1.1.symm
+      have h2 := (h "a" (by decide)).1
+      have ha : r.var "a" = "a" := by
+        obtain ⟨z, hz⟩ := hr.2.1 "a"
+        have := hr.2.2.2.2.1 z
+        rw [hz, h1] at this
+        rw [← this] at hz; exact hz
+      rw [ha] at h2
+      exact absurd h2 (by decide)
 
 /-! #### (55): variables that no block drops -/
 

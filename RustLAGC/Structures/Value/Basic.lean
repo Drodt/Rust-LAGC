@@ -69,6 +69,20 @@ def Val.containsBId (v : Val) (b : BId) : Bool :=
   | arr vs => vs.attach.any fun ⟨v, _⟩ => v.containsBId b
   | _ => false
 
+/-- The variable that a place belongs to. -/
+@[simp]
+def Place.root : Place → LVar
+  | .pV x => x
+  | .pN p _ | .pI p _ => p.root
+
+/-- The variables that the references in a value refer to. -/
+@[simp]
+def Val.refVars (v : Val) : List LVar :=
+  match v with
+  | refS p _ | refM p _ => [p.root]
+  | tuple vs | arr vs => vs.attach.flatMap fun ⟨v, _⟩ => v.refVars
+  | b _ | z _ => []
+
 /-- The value contains a reference, and hence a borrow identifier. -/
 @[simp]
 def Val.hasRef (v : Val) : Bool :=

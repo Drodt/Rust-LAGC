@@ -61,14 +61,15 @@ def RPat.vars : RPat → List LVar
   | .or p1 p2 => p1.vars ++ p2.vars
 
 /--
-  The variables that a pattern binds whenever it matches: an alternative `p1 | p2` only binds the
-  variables of both sides for sure.
+  Both sides of every alternative `p1 | p2` bind the same variables, as Rust requires. Then a pattern
+  binds all of `vars` whenever it matches.
 -/
 @[simp]
-def RPat.boundVars : RPat → List LVar
-  | .wild | .v _ => []
-  | .pv x => [x]
-  | .or p1 p2 => p1.boundVars.filter (· ∈ p2.boundVars)
+def RPat.altsAgree : RPat → Bool
+  | .wild | .v _ | .pv _ => true
+  | .or p1 p2 =>
+      p1.altsAgree && p2.altsAgree
+      && p1.vars.all (· ∈ p2.vars) && p2.vars.all (· ∈ p1.vars)
 
 @[simp]
 def RPat.rename : RPat → LVar → LVar → RPat
@@ -588,7 +589,8 @@ def RExp.varsBound (e : RExp) (bs : List RVar) : Bool :=
   | .block (.expr e1 :: s) e => e1.varsBound bs && (RExp.block s e).varsBound bs
   | .mtch e arms =>
       e.varsBound bs
-      && arms.attach.all (fun ⟨⟨pat, body⟩, _⟩ => body.varsBound (pat.boundVars ++ bs))
+      && arms.attach.all (fun ⟨⟨pat, body⟩, _⟩ =>
+          pat.altsAgree && body.varsBound (pat.vars ++ bs))
 termination_by e
 decreasing_by
   all_goals simp_wf
@@ -801,6 +803,10 @@ example
   simp [RExp.varsBound]
 
 example : ¬ (RExp.mtch (.v (.z 5)) [⟨.or (.pv "y") .wild, .x "y"⟩]).varsBound [] := by
+  simp [RExp.varsBound]
+
+-- `match 6 { 6 | x => x }`: the arm would have its own `x`, which has no value if `6` matches
+example : ¬ (RExp.mtch (.v (.z 6)) [⟨.or (.v (.z 6)) (.pv "x"), .x "x"⟩]).varsBound ["x"] := by
   simp [RExp.varsBound]
 
 -- `match &x { &x => 1 }` where the pattern fixes the borrow identifier, and `(&x, 1)`
