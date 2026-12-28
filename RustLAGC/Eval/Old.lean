@@ -41,7 +41,7 @@ def evalOld (σ : SymState) (e : RExp) : Set ContTr :=
         [TraceElem.state σ, TraceElem.state (σ.insert x' (.val vl))],
         ⟨(RExp.block s e2).rename x x'⟩
       ) |
-        (x' : RVar) (_ : ¬(x' ∈ σ.dom))
+        (x' : RVar) (_ : x' ∉ σ.dom ∧ x' ∉ (RExp.block s e2).declVars)
       }
   | .block (.decl x e :: s) e2 =>
       replaceCont (evalOld σ e) (fun y => .block (.decl x y :: s) e2)
@@ -184,7 +184,7 @@ def evalOld (σ : SymState) (e : RExp) : Set ContTr :=
   | .tplField e n => replaceCont (evalOld σ e) (.tplField · n)
   | .mtch (.v vl) (⟨pat, e⟩ :: arms) =>
       match patMatch pat σ vl with
-      | some σ' => {([.state σ, .state σ'], ⟨e⟩)}
+      | some _ => matchArm σ vl pat e
       | none => {(singleton σ, ⟨.mtch (.v vl) arms⟩)}
   | .mtch e arms => replaceCont (evalOld σ e) (.mtch · arms)
   | _ => panic! "unreachable"

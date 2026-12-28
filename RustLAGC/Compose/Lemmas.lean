@@ -159,7 +159,7 @@ theorem chop_event {sh sh' : SymTrace} {σ σ' : SymState} {ev : EventMarker}
 theorem Extend.invoked {sh sh' : SymTrace} {σ : SymState} {foo : RFunc} {m : ContMarker}
     (h : Extend sh (evalFn σ foo) sh' m)
     : ∃ f i vs, (SymTrace.events sh).getLast? = some (.invEv f i vs) := by
-  obtain ⟨τ, ρ, ⟨i, Xs, _, _, _, hτ⟩, _, hc, hw⟩ := h
+  obtain ⟨τ, ρ, ⟨i, Xs, _, _, _, _, hτ⟩, _, hc, hw⟩ := h
   obtain ⟨rfl, _⟩ := Prod.mk.inj hτ
   obtain ⟨ys, hy, rfl⟩ := chop_event hc
   have hr : (SymTrace.events ys.reverse).head? = (SymTrace.events ys).getLast? := by
@@ -238,6 +238,7 @@ private theorem callId
           by decide,
           by decide,
           by decide,
+          by simp [RExp.declVars, RExp.unit],
           by simp [RExp.rename, RStmt.rename, RExp.unit]
         ⟩,
         by decide,

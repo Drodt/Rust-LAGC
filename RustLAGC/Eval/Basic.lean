@@ -255,6 +255,23 @@ def patMatch : RPat → SymState → Val → Option SymState
   | .or p1 p2, σ, v => (patMatch p1 σ v).or (patMatch p2 σ v)
 
 /--
+  Rule (31) for a matching arm, except that the variables of the pattern are renamed to fresh ones, as
+  (38) does for declarations. The paper keeps their names, so they could overwrite another variable:
+  in `fn f(n) { match 5 { y => n } }`, rule (34) may have renamed `n` to `y`.
+
+  The new names must not occur in the state and must not be bound again in the scope of the renaming,
+  which is the body of the arm. Declarations elsewhere do not matter: they are renamed to names that
+  are not in the state when they are evaluated.
+-/
+def matchArm (σ : SymState) (vl : Val) (pat : RPat) (e : RExp) : Set ContTr :=
+  {([.state σ, .state σ'], ⟨e.renameAll (pat.vars.zip Xs)⟩) |
+    (Xs : List LVar) (σ' : SymState) (_ : Xs.length = pat.vars.length)
+    (_ : ∀ X ∈ Xs, X ∉ σ.dom ∧ X ∉ pat.vars ∧ X ∉ e.declVars)
+    (_ : Xs.Nodup)
+    (_ : patMatch (pat.renameAll (pat.vars.zip Xs)) σ vl = some σ')
+  }
+
+/--
   Base step of `evalN`: evaluates an expression whose evaluation does not need to descend into a
   subexpression first (a redex), i.e. one for which `nextExp` returns the expression itself.
 -/
@@ -276,7 +293,7 @@ def evalBase (σ : SymState) (e : RExp) : Set ContTr :=
         [TraceElem.state σ, TraceElem.state (σ.insert x' (.val vl))],
         ⟨(RExp.block s e2).rename x x'⟩
       ) |
-        (x' : RVar) (_ : ¬(x' ∈ σ.dom))
+        (x' : RVar) (_ : x' ∉ σ.dom ∧ x' ∉ (RExp.block s e2).declVars)
       }
   -- (39)
   | .block (.expr (.v _) :: s) e2 => {(singleton σ, ⟨.block s e2⟩)}
@@ -373,7 +390,7 @@ def evalBase (σ : SymState) (e : RExp) : Set ContTr :=
   -- (31)
   | .mtch (.v vl) (⟨pat, e⟩ :: arms) =>
       match patMatch pat σ vl with
-      | some σ' => {([.state σ, .state σ'], ⟨e⟩)}
+      | some _ => matchArm σ vl pat e
       | none => {(singleton σ, ⟨.mtch (.v vl) arms⟩)}
   | _ => panic! "unreachable"
 
@@ -408,11 +425,16 @@ def decompose (e : RExp) : RExp × HoleExp :=
         ((decompose e').1, he ∘ (decompose e').2)
 termination_by sizeOf e
 
+/--
+  Rule (34). As for `matchArm`, the new names must not be bound in the scope of the renaming, the body
+  of the function. They must also differ from all parameters, which are renamed one after the other.
+-/
 def evalFn (σ : SymState) (foo : RFunc) : Set ContTr :=
   {(SymTrace.invREvX σ foo.iden i Xs, ⟨foo.exp.renameAll (foo.par.zip Xs)⟩) |
     (i : CId) (Xs : List LVar) (_ : Xs.length == foo.par.length)
     (_ : Xs.all (¬σ.dom.contains ·))
     (_ : Xs.Nodup)
+    (_ : ∀ X ∈ Xs, X ∉ foo.par ∧ X ∉ foo.exp.declVars)
   }
 
 section Examples
@@ -592,16 +614,16 @@ example
           [.event σ1 (EventMarker.invREvX "fac" i [X]) (σ1.updateVar X SVal.sym)],
           ⟨fnFac.exp.rename "n" X⟩
         ) |
-          (i : CId) (X : LVar) (_ : ¬σ1.dom.contains X)
+          (i : CId) (X : LVar) (_ : ¬σ1.dom.contains X) (_ : X ∉ ["n", "left", "right"])
         } := by
   ext c
   simp only [evalFn, Set.mem_ofPred_eq]
   constructor
-  · rintro ⟨i, Xs, hlen, hdom, hnd, rfl⟩
+  · rintro ⟨i, Xs, hlen, hdom, hnd, hfr, rfl⟩
     match Xs, hlen with
-    | [X], _ => exact ⟨i, X, by simpa using hdom, rfl⟩
-  · rintro ⟨i, X, hX, rfl⟩
-    exact ⟨i, [X], rfl, by simpa using hX, by simp, rfl⟩
+    | [X], _ => exact ⟨i, X, by simpa using hdom, by simpa [RExp.declVars, RExp.unit] using hfr, rfl⟩
+  · rintro ⟨i, X, hX, hfr, rfl⟩
+    exact ⟨i, [X], rfl, by simpa using hX, by simp, by simpa [RExp.declVars, RExp.unit] using hfr, rfl⟩
 
 -- Example 3.7
 private abbrev r1 := eval σ0 (.assign (.x "b") (.v (.b false)))
@@ -736,7 +758,7 @@ example (σ : SymState) (h : "j" ∉ σ.dom)
       )
       ∈ eval σ (.block [.decl "i" (.v (.z 0))] (incLoop "i")) := by
   rw [eval]; simp only [nextExp]; simp [evalBase]
-  exact ⟨"j", by simpa using h, by simp [RExp.rename]⟩
+  exact ⟨"j", ⟨by simpa using h, by simp [RExp.declVars]⟩, by simp [RExp.rename]⟩
 
 example (σ : SymState)
     : eval σ (.block [] (incLoop "j"))
@@ -749,5 +771,40 @@ example (σ : SymState) (vl : Val)
       = {(singleton σ, ⟨.block [] (incLoop "j")⟩)} := by
   rw [eval]; simp [nextExp]
   rw [eval]; simp [nextExp, evalBase]
+
+-- The variable of a pattern gets a fresh name, which must not be bound again in the arm
+example (σ : SymState)
+    : eval σ
+        (.mtch (.v (.z 5))
+          [⟨.pv "y", .block [.decl "z" (.x "y")] (.op (.x "y") .add (.x "z"))⟩])
+      = {(
+          [.state σ, .state (σ.insert Y (.val (.z 5)))],
+          ⟨.block [.decl "z" (.x Y)] (.op (.x Y) .add (.x "z"))⟩
+        ) |
+          (Y : LVar) (_ : Y ∉ σ.dom) (_ : Y ≠ "y") (_ : Y ≠ "z")
+        } := by
+  rw [eval]
+  simp only [nextExp, RExp.isValue, RExp.asValue, Option.isSome_some, ite_true, dite_true,
+    evalBase, patMatch, matchArm]
+  ext c
+  constructor
+  · rintro ⟨Xs, σ', hlen, hfr, -, hm, rfl⟩
+    match Xs, hlen with
+    | [Y], _ =>
+      obtain ⟨h1, h2, h3⟩ := hfr Y (by simp)
+      simp [patMatch] at hm
+      subst hm
+      exact ⟨Y, h1, by simpa using h2, by simpa [RExp.declVars] using h3,
+        by simp [RExp.rename, RStmt.rename]⟩
+  · rintro ⟨Y, h1, h2, h3, rfl⟩
+    refine ⟨[Y], _, rfl, ?_, by simp, by simp [patMatch]; rfl,
+      by simp [RExp.rename, RStmt.rename]⟩
+    intro X hX
+    obtain rfl := List.mem_singleton.mp hX
+    exact ⟨h1, by simpa using h2, by simpa [RExp.declVars] using h3⟩
+
+-- Renaming `x` does not affect an arm that binds `x` itself
+example : (RArm.mk (.pv "x") (.x "x")).rename "x" "a" = ⟨.pv "x", .x "x"⟩ := by
+  simp [RArm.rename]
 
 end Examples

@@ -53,6 +53,24 @@ def RPat.reprPrec (pat : RPat) (_ : Nat) : Std.Format :=
 instance : Repr RPat where
   reprPrec := RPat.reprPrec
 
+/-- The variables bound by a pattern. -/
+@[simp]
+def RPat.vars : RPat → List LVar
+  | .wild | .v _ => []
+  | .pv x => [x]
+  | .or p1 p2 => p1.vars ++ p2.vars
+
+@[simp]
+def RPat.rename : RPat → LVar → LVar → RPat
+  | .wild, _, _ => .wild
+  | .v vl, _, _ => .v vl
+  | .pv z, x, y => if z == x then .pv y else .pv z
+  | .or p1 p2, x, y => .or (p1.rename x y) (p2.rename x y)
+
+@[simp]
+def RPat.renameAll (pat : RPat) (xs : List (LVar × LVar)) : RPat :=
+  xs.foldl (fun p xy => p.rename xy.1 xy.2) pat
+
 mutual
   inductive RStmt where
     | expr : RExp → RStmt
@@ -445,8 +463,9 @@ end
 @[simp] def RExp.isNormalized (e : RExp) : Bool := e.normalize = e
 
 mutual
+  /-- If the pattern binds `x`, then `x` in the body is the variable of the pattern and stays. -/
   def RArm.rename : RArm → RVar → RVar → RArm
-    | ⟨pat, body⟩,x,y => ⟨pat, body.rename x y⟩
+    | ⟨pat, body⟩, x, y => if x ∈ pat.vars then ⟨pat, body⟩ else ⟨pat, body.rename x y⟩
 
   def RStmt.rename : RStmt → RVar → RVar → RStmt
     | .decl x e, y, z => if x == y then .decl z (e.rename y z) else .decl x (e.rename y z)
@@ -591,8 +610,7 @@ end
 mutual
   @[simp]
   def RArm.declVars : RArm → List RVar
-    | ⟨.pv x, body⟩ => x :: body.declVars
-    | ⟨_, body⟩ => body.declVars
+    | ⟨pat, body⟩ => pat.vars ++ body.declVars
 
   @[simp]
   def RStmt.declVars : RStmt → List RVar
@@ -613,7 +631,7 @@ mutual
     | .arr es => es.attach.flatMap (fun ⟨x,_⟩ => x.declVars)
     | .assign e1 e2 => e1.declVars ++ e2.declVars
     | .loop _ e => e.declVars
-    | .lframe _ _ e => e.declVars
+    | .lframe _ body e => body.declVars ++ e.declVars
     | .call _ es => es.attach.flatMap (fun ⟨x,_⟩ => x.declVars)
     | .ret e => e.declVars
     | .brk _ e => e.declVars

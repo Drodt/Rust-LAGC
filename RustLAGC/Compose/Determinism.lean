@@ -8,7 +8,7 @@ import RustLAGC.Compose.Lemmas
     hypothesis; it contains no `sorry`.
   - (55) is `Tr_dom_eq`, which is `sorry`.
 
-  The section `Counterexamples` proves that none of the three holds for the current rules.
+  The section `Counterexamples` proves that (53) and (55) do not hold as stated.
 -/
 
 open SymTrace
@@ -282,8 +282,8 @@ def TrUnique (P : RProg) (e : RExp) (σ : SymState) : Prop :=
 /--
   Lemma 3.23, (53).
 
-  Not provable yet, see `not_Tr_finite_or_infinite` (capture by a declaration) and
-  `not_Tr_unique_match` (capture by a pattern, independent of blocks).
+  Not provable as stated: it needs the hypothesis that `e` and the functions of `P` have no undeclared
+  variables, see `not_Tr_unique`.
 -/
 theorem Tr_unique (P : RProg) (e : RExp) (σ : SymState) : TrUnique P e σ := by
   refine ⟨TrLim_nonempty P e σ, ?_⟩
@@ -293,7 +293,6 @@ theorem Tr_unique (P : RProg) (e : RExp) (σ : SymState) : TrUnique P e σ := by
   Lemma 3.23, (54), as a consequence of (53).
 
   (53) is a hypothesis instead of a use of `Tr_unique`, so that this proof does not depend on `sorry`.
-  Without it the claim is false, see `not_Tr_finite_or_infinite`.
 -/
 theorem Tr_finite_or_infinite {P : RProg} {e : RExp} {σ : SymState} (h : TrUnique P e σ)
     : (∀ t ∈ TrLim P e σ, t.Finite) ∨ (∀ t ∈ TrLim P e σ, ¬ t.Finite) := by
@@ -319,192 +318,57 @@ section Counterexamples
 
 private abbrev σ0 := SymState.empty
 private abbrev tt : SVal := .val (.b true)
-private abbrev ff : SVal := .val (.b false)
 
 private theorem mem_eval_self {σ : SymState} {e : RExp} {c : ContTr}
     (hn : nextExp e RExp.isValue = (e, id)) (h : c ∈ evalBase σ e)
     : c ∈ eval σ e := by
   rwa [eval_of_nextExp_self σ e id hn]
 
-/-! #### (54): variable capture -/
-
-/-- `x = true` -/
-private abbrev body (x : RVar) : RExp := .assign (.x x) (.v (.b true))
-
-/-- `if y { 'l: loop { x = true } } else { () }` -/
-private abbrev ifLoop (y x : RVar) : RExp := .ife (.x y) (.loop "l" (body x)) .unit
-
-/-- `{ let x = true; let y = false; if x { 'l: loop { x = true } } else { () } }` -/
-private abbrev eCap : RExp :=
-  .block [.decl "x" (.v (.b true)), .decl "y" (.v (.b false))] (ifLoop "x" "x")
-
+private abbrev u1 := σ0.insert "a" tt
 private abbrev P0 : RProg := .prog [] (.func "main" [] .unit)
 
--- `x` renamed to `y`, which the second declaration then captures
-private abbrev s1 := σ0.insert "y" tt
-private abbrev s2 := s1.insert "z" ff
+/-! #### (53): free variables -/
 
-private theorem captured
-    : StepN P0 5 (.init σ0 eCap)
-        ⟨[.state σ0, .state s1, .state s2], [⟨.v (.tuple [])⟩]⟩ := by
-  refine ⟨
-    ⟨[.state σ0, .state s1], [⟨.block [.decl "y" (.v (.b false))] (ifLoop "y" "y")⟩]⟩,
-    .update (by decide) rfl (by decide) ?_ (by decide),
-    ⟨[.state σ0, .state s1, .state s2], [⟨.block [] (ifLoop "z" "z")⟩]⟩,
-    .update (by decide) rfl (by decide) ?_ (by decide),
-    ⟨_, [⟨.block [] (.ife (.v (.b false)) (.loop "l" (body "z")) .unit)⟩]⟩,
-    .silent (by decide) rfl (by decide) ?_,
-    ⟨_, [⟨.block [] .unit⟩]⟩,
-    .silent (by decide) rfl (by decide) ?_,
-    _,
-    .silent (by decide) rfl (by decide) ?_,
-    rfl
-  ⟩
-  · refine mem_eval_self (by simp [nextExp]) ?_
-    simp only [evalBase]
-    exact ⟨"y", by decide, by simp [RExp.rename, RStmt.rename, RExp.unit]⟩
-  · refine mem_eval_self (by simp [nextExp]) ?_
-    simp only [evalBase]
-    exact ⟨"z", by decide, by simp [RExp.rename, RExp.unit]⟩
-  · rw [eval_eq_nextExp _ _ (by simp [RExp.unit])]; simp [nextExp, evalBase]
-  · rw [eval_eq_nextExp _ _ (by simp [RExp.unit])]; simp [nextExp, evalBase]
-  · rw [eval_eq_nextExp _ _ (by simp [RExp.unit])]; simp [nextExp, evalBase, RExp.unit]
+/-- `{ let x = true; return y }` -/
+private abbrev eFree : RExp := .block [.decl "x" (.v (.b true))] (.ret (.x "y"))
 
--- `x` renamed to `a`: no capture, the loop runs forever
-private abbrev u1 := σ0.insert "a" tt
-private abbrev u2 := u1.insert "b" ff
-
-/-- The run from the start of the loop; every third step adds a state. -/
-private def loopRun : Nat → SymTrace → Config
-  | 0, T => ⟨T, [⟨.block [] (.loop "l" (body "a"))⟩]⟩
-  | 1, T => ⟨T, [⟨.block [] (.lframe "l" (body "a") (body "a"))⟩]⟩
-  | 2, T => ⟨T ++ [.state u2], [⟨.block [] (.lframe "l" (body "a") .unit)⟩]⟩
-  | n + 3, T => loopRun n (T ++ [.state u2])
-
-private def trueRun : Nat → Config
-  | 0 => .init σ0 eCap
-  | 1 => ⟨[.state σ0, .state u1], [⟨.block [.decl "y" (.v (.b false))] (ifLoop "a" "a")⟩]⟩
-  | 2 => ⟨[.state σ0, .state u1, .state u2], [⟨.block [] (ifLoop "a" "a")⟩]⟩
-  | 3 =>
-      ⟨
-        [.state σ0, .state u1, .state u2],
-        [⟨.block [] (.ife (.v (.b true)) (.loop "l" (body "a")) .unit)⟩]
-      ⟩
-  | n + 4 => loopRun n [.state σ0, .state u1, .state u2]
-
-private theorem wf_states {L : List SymState} (h : ∀ σ ∈ L, σ.isConcrete)
-    : wf (L.map .state) := by
-  have he : ∀ L : List SymState, SymTrace.events (L.map .state) = [] := by
-    intro L; induction L <;> simp_all [SymTrace.events]
-  have hst : ∀ L : List SymState, SymTrace.states (L.map .state) = L := by
-    intro L; induction L <;> simp_all
-  have hsu : ∀ L : List SymState, eventsSurroundedByFittingStates (L.map .state) := by
-    intro L; induction L <;> simp_all
-  have hb : ∀ L : List SymState, wfBase (L.map .state) := by
-    intro L
-    induction L with
-    | nil => rfl
-    | cons a L ih =>
-        cases L with
-        | nil => rfl
-        | cons b L =>
-            have := he (b :: L)
-            simp only [List.map_cons] at this ih ⊢
-            simp only [wfBase, this, ih, containsEv]; decide
-  have hsy : SymTrace.symb (L.map .state) = [] := by
-    rw [symb_eq_flatMap, hst, List.flatMap_eq_nil_iff]
-    exact fun σ hσ => List.isEmpty_iff.mp (h σ hσ)
-  simp only [wf, SymTrace.isConcrete, wellFormed, hsy, he, hsu, ← List.map_reverse, hb]
-  simp
-
-private theorem loopRun_step (n : Nat) (L : List SymState) (h : ∀ σ ∈ L, σ.isConcrete)
-    (hl : L.getLast? = some u2)
-    : Step P0 (loopRun n (L.map .state)) (loopRun (n + 1) (L.map .state)) := by
-  have hlast : SymTrace.last? (L.map .state) = some u2 := by simp [SymTrace.last?, hl]
-  have hrun : ∀ L : List SymState, SymTrace.running (L.map .state) := by
-    intro L
-    have : SymTrace.events (L.map .state) = [] := by
-      induction L <;> simp_all [SymTrace.events]
-    simp only [SymTrace.running, this]; rfl
-  have happ : L.map _root_.TraceElem.state ++ [.state u2] = (L ++ [u2]).map .state := by simp
-  have h' : ∀ σ ∈ L ++ [u2], σ.isConcrete := by
-    intro σ hσ
-    rcases List.mem_append.mp hσ with hσ | hσ
-    · exact h σ hσ
-    · rw [List.mem_singleton.mp hσ]; decide
-  match n with
-  | 0 =>
-      refine .silent (wf_states h) hlast (hrun L) ?_
-      rw [eval_eq_nextExp _ _ (by simp)]; simp [nextExp, evalBase]
-  | 1 =>
-      refine .update (wf_states h) hlast (hrun L) ?_ (by rw [happ]; exact wf_states h')
-      rw [eval_eq_nextExp _ _ (by simp)]; simp [nextExp, evalBase]
-  | 2 =>
-      simp only [loopRun, happ]
-      refine .silent (σ := u2) (wf_states h') (by simp [SymTrace.last?]) (hrun _) ?_
-      rw [eval_eq_nextExp _ _ (by simp [RExp.unit])]; simp [nextExp, evalBase, RExp.unit]
-  | n + 3 =>
-      simp only [loopRun, happ]
-      exact loopRun_step n (L ++ [u2]) h' (by simp)
-
-private theorem trueRun_inf : InfRun P0 eCap σ0 trueRun := by
-  refine ⟨rfl, fun n => ?_⟩
-  match n with
-  | 0 =>
-      refine .update (by decide) rfl (by decide) ?_ (by decide)
-      refine mem_eval_self (by simp [nextExp]) ?_
+private theorem free_mem (X : LVar) (b : Bool) (h : X = "a" ∧ b = false ∨ X = "y" ∧ b = true)
+    : .ofList [.state σ0, .event (σ0.insert X tt) (.retEv (.b b)) (σ0.insert X tt)]
+      ∈ TrLim P0 eFree σ0 := by
+  refine .inl ⟨_, ⟨[⟨.block [] .unit⟩], stepN_steps (n := 3) ?_, ?_⟩, rfl⟩
+  · refine ⟨⟨[.state σ0, .state (σ0.insert X tt)], [⟨.block [] (.ret (.x "y"))⟩]⟩,
+        .update (σ := σ0) (by decide) rfl (by decide) ?_ ?_,
+      ⟨_, [⟨.block [] (.ret (.v (.b b)))⟩]⟩, .silent (σ := σ0.insert X tt) ?_ rfl rfl ?_,
+      _, .eval (σ := σ0.insert X tt) rfl rfl
+        ⟨[.event (σ0.insert X tt) (.retEv (.b b)) (σ0.insert X tt)], .empty, ?_, ?_, ?_, ?_⟩, rfl⟩
+    · refine mem_eval_self (by simp [nextExp]) ?_
       simp only [evalBase]
-      exact ⟨"a", by decide, by simp [RExp.rename, RStmt.rename, RExp.unit]⟩
-  | 1 =>
-      refine .update (σ := u1) (by decide) rfl (by decide) ?_ (by decide)
-      refine mem_eval_self (by simp [nextExp]) ?_
-      simp only [evalBase]
-      exact ⟨"b", by decide, by simp [RExp.rename, RExp.unit]⟩
-  | 2 =>
-      refine .silent (σ := u2) (by decide) rfl (by decide) ?_
-      rw [eval_eq_nextExp _ _ (by simp [RExp.unit])]; simp [nextExp, evalBase]
-  | 3 =>
-      refine .silent (σ := u2) (by decide) rfl (by decide) ?_
-      rw [eval_eq_nextExp _ _ (by simp [RExp.unit])]; simp [nextExp, evalBase]
-  | n + 4 => exact loopRun_step n [σ0, u1, u2] (by decide) rfl
-
-private theorem loopRun_length (n : Nat) (T : SymTrace)
-    : T.length + n / 3 ≤ (loopRun n T).sh.length := by
-  match n with
-  | 0 | 1 | 2 => simp [loopRun]
-  | n + 3 =>
-      have := loopRun_length n (T ++ [.state u2])
-      simp only [loopRun, List.length_append, List.length_singleton] at this ⊢
-      omega
+      exact ⟨X, ⟨by simp, by simp [RExp.declVars]⟩, by simp [RExp.rename]⟩
+    all_goals rcases h with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
+    all_goals first
+      | decide
+      | rfl
+      | (rw [eval_eq_nextExp _ _ (by simp)]; simp [nextExp, evalBase]; done)
+      | (rw [eval_eq_nextExp _ _ (by simp)]; simp [nextExp, evalBase]; rfl)
+  · intro d hd
+    cases hd with
+    | eval _ hr _ => cases hr
+    | call _ _ h => obtain ⟨_, _, _, h⟩ := h.invoked; cases h
 
 /--
-  (54) is false for the current rules, even for a closed expression, a program without functions and
-  the empty state.
-
-  Rule (38) only requires the new name to be fresh for the state, not for the rest of the block. In
-  `{ let x = true; let y = false; if x { 'l: loop { x = true } } else { () } }` it can rename `x` to
-  `y`. The condition then reads the second variable, and the program terminates instead of looping.
+  (53) is false for `{ let x = true; return y }` in the empty state: `y` is neither in the state nor
+  declared, so rule (38) can rename `x` to `y`. (53) needs the hypothesis that all free variables of
+  the expression are in `dom(σ)`, and that all free variables of a function are its parameters.
 -/
-theorem not_Tr_finite_or_infinite
-    : ¬ ∀ (P : RProg) (e : RExp) (σ : SymState),
-          (∀ t ∈ TrLim P e σ, t.Finite) ∨ (∀ t ∈ TrLim P e σ, ¬ t.Finite) := by
+theorem not_Tr_unique : ¬ ∀ (P : RProg) (e : RExp) (σ : SymState), TrUnique P e σ := by
   intro h
-  obtain ⟨t, ht⟩ := trueRun_inf.exists_lim
-  rcases h P0 eCap σ0 with h | h
-  · obtain ⟨sh, rfl⟩ := h t (.inr ⟨_, trueRun_inf, ht⟩)
-    obtain ⟨N, hN⟩ := ht sh.length
-    have h1 := hN (N + 3 * sh.length + 4) (by omega)
-    have h2 := loopRun_length (N + 3 * sh.length) [.state σ0, .state u1, .state u2]
-    simp only [LimTrace.ofList, trueRun] at h1
-    rw [List.getElem?_eq_none (l := sh) le_rfl, List.getElem?_eq_none_iff] at h1
-    simp only [List.length_cons, List.length_nil] at h2
-    omega
-  · refine h _ (.inl ⟨_, ⟨_, stepN_steps captured, final_value ?_⟩, rfl⟩) ⟨_, rfl⟩
-    intro _ _ _ h; cases h
-
-/-- Hence uniqueness, (53), is false for the current rules as well. -/
-theorem not_Tr_unique : ¬ ∀ (P : RProg) (e : RExp) (σ : SymState), TrUnique P e σ :=
-  fun h => not_Tr_finite_or_infinite fun P e σ => Tr_finite_or_infinite (h P e σ)
+  obtain ⟨_, _, h⟩ := (h P0 eFree σ0).2 _ (free_mem "a" false (.inl ⟨rfl, rfl⟩))
+    _ (free_mem "y" true (.inr ⟨rfl, rfl⟩))
+  have h : Option.Rel _ (some _) (some _) := h 1
+  cases h with
+  | some h =>
+      obtain ⟨r, _, _, _, h⟩ := h.1
+      simp at h
 
 /-! #### Calls -/
 
@@ -534,7 +398,7 @@ private theorem call_mem (i : CId) (hi : i = i0 ∨ i = i1)
       ⟨(callTr i).take 2, [⟨.ret (.x "X")⟩, ⟨.get i⟩]⟩,
         .call (foo := fnId) rfl (by simp) ⟨invREvX σ0 "id" i ["X"],
           ⟨[("X", .z 3)].toAssocList, by decide⟩,
-          ⟨i, ["X"], by decide, by decide, by decide, by simp [RExp.rename]⟩, rfl, rfl,
+          ⟨i, ["X"], by decide, by decide, by decide, by simp [RExp.declVars], by simp [RExp.rename]⟩, rfl, rfl,
           hw 2 (by omega)⟩,
       ⟨(callTr i).take 2, [⟨.ret (.v (.z 3))⟩, ⟨.get i⟩]⟩,
         .silent (hw 2 (by omega)) rfl rfl ?_,
@@ -612,82 +476,36 @@ example : (LimTrace.ofList (refTr ⟨"0"⟩)).eqModR (.ofList (refTr ⟨"1"⟩))
         rcases hx with rfl | rfl <;> simp [r, β, Place.rename]
   | n + 2 => exact .none
 
-/-! #### (53): capture by a pattern -/
+/-! #### (53): no capture by a pattern -/
 
 /-- `fn f(n) { return match 5 { y => n } }` -/
 private abbrev fnF : RFunc :=
   .func "f" ["n"] (.ret (.mtch (.v (.z 5)) [⟨.pv "y", .x "n"⟩]))
 
-private abbrev P2 : RProg := .prog [fnF] (.func "main" [] .unit)
+-- Rule (34) cannot rename `n` to `y` ...
+example (σ : SymState) (τ : SymTrace) (m : ContMarker) (h : (τ, m) ∈ evalFn σ fnF)
+    : ∃ X, X ∉ σ.dom ∧ X ≠ "y" ∧ m = ⟨.ret (.mtch (.v (.z 5)) [⟨.pv "y", .x X⟩])⟩ := by
+  obtain ⟨i, Xs, hlen, hdom, -, hfr, h⟩ := h
+  obtain ⟨-, rfl⟩ := Prod.mk.inj h
+  match Xs, hlen with
+  | [X], _ =>
+      exact ⟨X, by simpa [-SymState.dom] using hdom, by simpa [RExp.declVars] using (hfr X (by simp)).2,
+        by simp [RExp.rename, RArm.rename]⟩
 
-private abbrev m1 (X : LVar) := σ0.insert X (.val (.z 3))
-private abbrev m2 (X : LVar) := (m1 X).insert "y" (.val (.z 5))
-
-/-- The run of `f(3)` where the parameter is renamed to `X` and `w` is returned. -/
-private abbrev matchTr (X : LVar) (w : Val) : SymTrace :=
-  [
-    .event σ0 (.invEv "f" i0 [.z 3]) σ0,
-    .event σ0 (.invREv "f" i0 [.val (.z 3)]) (m1 X),
-    .state (m2 X),
-    .event (m2 X) (.retEv w) (m2 X)
-  ]
-
--- As `chop` merges the state before an event into the event, the third state is not in the final trace.
-private abbrev matchTr' (X : LVar) (w : Val) : SymTrace :=
-  [
-    .event σ0 (.invEv "f" i0 [.z 3]) σ0,
-    .event σ0 (.invREv "f" i0 [.val (.z 3)]) (m1 X),
-    .event (m2 X) (.retEv w) (m2 X),
-    .event (m2 X) (.compREv i0 (.val w)) ((m2 X).insert "Z" (.val w))
-  ]
-
-private theorem match_mem (X : LVar) (w : Val)
-    (h : X = "a" ∧ w = .z 3 ∨ X = "y" ∧ w = .z 5)
-    : .ofList (matchTr' X w) ∈ TrLim P2 (.call "f" [.v (.z 3)]) σ0 := by
-  have hX : X ∉ σ0.dom := by simp
-  have hw1 : wf ((matchTr X w).take 1) := by rcases h with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;> decide
-  have hw2 : wf ((matchTr X w).take 2) := by rcases h with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;> decide
-  have hw3 : wf ((matchTr X w).take 3) := by rcases h with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;> decide
-  have hw4 : wf ((matchTr' X w).take 3) := by rcases h with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;> decide
-  have hw5 : wf (matchTr' X w) := by rcases h with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;> decide
-  refine .inl ⟨_, ⟨[⟨.v w⟩], stepN_steps (n := 7) ?_, final_value ?_⟩, rfl⟩
-  · refine ⟨⟨(matchTr X w).take 1, [⟨.get i0⟩]⟩,
-        .eval rfl (by decide) ⟨[.event σ0 (.invEv "f" i0 [.z 3]) σ0], .empty, ?_, rfl, rfl, hw1⟩,
-      ⟨(matchTr X w).take 2, [⟨.ret (.mtch (.v (.z 5)) [⟨.pv "y", .x X⟩])⟩, ⟨.get i0⟩]⟩,
-        .call (foo := fnF) rfl (by simp) ⟨invREvX σ0 "f" i0 [X],
-          ⟨[(X, .z 3)].toAssocList, by simp⟩,
-          ⟨i0, [X], by simp, by simp, by simp, by simp [RExp.rename, RArm.rename]⟩, ?_, ?_, hw2⟩,
-      ⟨(matchTr X w).take 3, [⟨.ret (.x X)⟩, ⟨.get i0⟩]⟩,
-        .update (σ := m1 X) hw2 rfl rfl ?_ hw3,
-      ⟨(matchTr X w).take 3, [⟨.ret (.v w)⟩, ⟨.get i0⟩]⟩,
-        .silent (σ := m2 X) hw3 rfl rfl ?_,
-      ⟨(matchTr' X w).take 3, [⟨.unit⟩, ⟨.get i0⟩]⟩,
-        .eval (σ := m2 X) rfl rfl
-          ⟨[.event (m2 X) (.retEv w) (m2 X)], .empty, ?_, ?_, ?_, hw4⟩,
-      ⟨matchTr' X w, [⟨.x "Z"⟩]⟩,
-        .ret (σ := m2 X) rfl rfl ⟨compREvX (m2 X) i0 "Z", ⟨[("Z", w)].toAssocList, by simp⟩,
-          ?_, ?_, ?_, hw5⟩,
-      _, .silent (σ := (m2 X).insert "Z" (.val w)) hw5 rfl rfl ?_, rfl⟩
-    all_goals rcases h with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
-    all_goals first
-      | rfl
-      | (rw [eval_eq_nextExp _ _ (by simp)]; simp [nextExp, evalBase])
-  · intro _ _ _ h; cases h
-
-/--
-  (53) is false for `f(3)` with `fn f(n) { return match 5 { y => n } }`: rule (34) can rename `n` to
-  `y`, and then rule (31) overwrites it. The call returns 3 or 5. There is no block, so (31) has to
-  rename the variables of a pattern to fresh ones, like (38) does for declarations.
--/
-theorem not_Tr_unique_match : ¬ TrUnique P2 (.call "f" [.v (.z 3)]) σ0 := by
-  intro h
-  obtain ⟨_, _, h⟩ := h.2 _ (match_mem "a" (.z 3) (.inl ⟨rfl, rfl⟩))
-    _ (match_mem "y" (.z 5) (.inr ⟨rfl, rfl⟩))
-  have h : Option.Rel _ (some _) (some _) := h 2
-  cases h with
-  | some h =>
-      obtain ⟨r, _, _, _, h⟩ := h.1
-      simp at h
+-- ... and rule (31) does not overwrite any variable, so `f(3)` returns the value of `X`, which is 3.
+example (σ : SymState) (X : LVar) (hX : X ∈ σ.dom) (τ : SymTrace) (m : ContMarker)
+    (h : (τ, m) ∈ eval σ (.ret (.mtch (.v (.z 5)) [⟨.pv "y", .x X⟩]))) (hy : X ≠ "y")
+    : m = ⟨.ret (.x X)⟩ ∧ ∃ Y, Y ≠ X ∧ τ = [.state σ, .state (σ.insert Y (.val (.z 5)))] := by
+  rw [eval_eq_nextExp _ _ (by simp)] at h
+  simp only [nextExp, RExp.isValue, RExp.asValue, Option.isSome_some, Option.isSome_none, ite_true,
+    Bool.false_eq_true, ite_false, evalBase, patMatch, matchArm, replaceCont] at h
+  obtain ⟨_, ⟨Xs, σ', hlen, hfr, -, hm, rfl⟩, h⟩ := h
+  obtain ⟨rfl, rfl⟩ := Prod.mk.inj h
+  match Xs, hlen with
+  | [Y], _ =>
+      simp [patMatch] at hm
+      subst hm
+      exact ⟨by simp [RExp.rename, hy], Y, fun h => (hfr Y (by simp)).1 (h ▸ hX), rfl⟩
 
 /-! #### (55): variables that no block drops -/
 
@@ -721,7 +539,7 @@ theorem not_Tr_dom_eq_panic
         ⟨[.event u1 .panicEv u1], .empty, ?_, by decide, rfl, by decide⟩, rfl⟩
     · refine mem_eval_self (by simp [nextExp]) ?_
       simp only [evalBase]
-      exact ⟨"a", by decide, by simp [RExp.rename]⟩
+      exact ⟨"a", ⟨by simp, by simp [RExp.declVars]⟩, by simp [RExp.rename]⟩
     · rw [eval_eq_nextExp _ _ (by simp)]; simp [nextExp, evalBase]
   have hf
       : Final P0
