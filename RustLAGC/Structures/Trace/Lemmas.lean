@@ -23,7 +23,7 @@ theorem ConcrMap.mem_applyOnState (ρ : ConcrMap) (σ : SymState) (x : LVar) (sv
       (∃ v, (x, v) ∈ ρ.toList ∧ sv = val v) ∨ ((x, sv) ∈ σ.toList ∧ ¬ρ.contains x) := by
   simp only [applyOnState, toState, SymState.toList, AssocList.toList_mapVal,
     List.toList_toAssocList, List.mem_append, List.mem_map, List.mem_filter, Prod.mk.injEq,
-    toList, contains, decide_eq_true_eq]
+    toList, contains]
   grind
 
 theorem ConcrMap.states_applyOnTrace (ρ : ConcrMap) (τ : SymTrace) :

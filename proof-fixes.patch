@@ -1,0 +1,57 @@
+--- a/RustLAGC/Eval/Basic.lean
++++ b/RustLAGC/Eval/Basic.lean
+@@ -67,6 +67,7 @@
+ abbrev HoleExp := RExp → RExp
+ 
+ -- Sec 3.1.1 and App. A
++set_option wf.preprocess false in
+ def nextExp (e : RExp) (stop : RExp → Bool) : RExp × HoleExp := match e with
+ | .v vl => (.v vl, id)
+ | .x y => (.x y, id)
+--- a/RustLAGC/Structures/Rust/Lemmas.lean
++++ b/RustLAGC/Structures/Rust/Lemmas.lean
+@@ -40,6 +40,7 @@
+   induction e using normalize.induct (motive1 := fun s => s.normalize.normalize = s.normalize) with
+   | case3 es _ _ _ ih | case4 es _ _ ih | case5 es _ _ _ ih | case6 es _ _ ih =>
+     rw [normalize]
++    dsimp only
+     split <;> simp only [normalize, attach_map_normalize_of_fixed es ih, *]
+   | case19 _ es ih => simp only [normalize, attach_map_normalize_of_fixed es ih]
+   | _ => simp_all [normalize, RStmt.normalize, List.map_congr_left]
+--- a/RustLAGC/Structures/Trace/Basic.lean
++++ b/RustLAGC/Structures/Trace/Basic.lean
+@@ -211,7 +211,9 @@
+   refine ⟨by simpa [List.map_map, Function.comp_def] using hρ,
+     (List.filter_sublist.map _).nodup hσ, ?_⟩
+   simp [AssocList.contains_eq]
+-  grind
++  rintro a v hv _ w hw hn rfl
++  refine of_decide_eq_true hn ?_
++  simpa [AssocList.contains_eq] using ⟨v, hv⟩
+ 
+ -- Def. 2.6.
+ @[simp] def applyOnState (ρ : ConcrMap) (σ : SymState) : SymState :=
+@@ -310,7 +312,11 @@
+     apply hev ev
+     obtain ⟨a, ha, h⟩ := List.mem_filterMap.mp hev'
+     exact List.mem_filterMap.mpr ⟨a, List.mem_cons_of_mem _ ha, h⟩
+-  · cases te <;> simp_all [-symb]
++  · cases te with
++    | state σ => simpa only [eventsSurroundedByFittingStates] using hsur
++    | event σ1 ev σ2 =>
++      simp only [eventsSurroundedByFittingStates, decide_eq_true_eq] at hsur
++      exact hsur.2
+ 
+ -- Def 3.22
+ @[simp] def eqModR (τ1 τ2 : SymTrace) (concr1 : τ1.isConcrete) (concr2 : τ2.isConcrete) (xs : List LVar) : Prop :=
+--- a/RustLAGC/Structures/Value/Lemmas.lean
++++ b/RustLAGC/Structures/Value/Lemmas.lean
+@@ -42,7 +42,7 @@
+ 
+ theorem Val.rename_inv (v : Val) (r : Renaming) (r_bij : r.bijective) : (v.rename r).rename r.inv = v := by
+   induction v using Val.induction with
+-  | tuple vs ih | arr vs ih => simpa using (List.map_congr_left ih).trans (List.map_id vs)
++  | tuple vs ih | arr vs ih => simpa [Function.comp_def] using (List.map_congr_left ih).trans (List.map_id vs)
+   | _ => simp [Place.rename_inv _ r r_bij, r_bij.2.2.2.2.2]
+ 
+ theorem Val.rename_compose (v : Val) (r1 r2 : Renaming) : (v.rename r1).rename r2 = v.rename (r1.compose r2) := by

@@ -67,6 +67,7 @@ theorem splitExprList_some {es : List RExp} {p : RExp → Bool} (h : ¬ es.all p
 abbrev HoleExp := RExp → RExp
 
 -- Sec 3.1.1 and App. A
+set_option wf.preprocess false in
 def nextExp (e : RExp) (stop : RExp → Bool) : RExp × HoleExp := match e with
 | .v vl => (.v vl, id)
 | .x y => (.x y, id)
@@ -531,7 +532,7 @@ example : eval σ1 (.call "fac" [.v (.z 4)]) =
 example : evalFn σ1 fnFac = {([.event σ1 (EventMarker.invREvX "fac" i [X]) (σ1.updateVar X SVal.sym)], ⟨fnFac.exp.rename "n" X⟩) | (i : CId) (X : LVar) (_ : ¬σ1.dom.contains X)}
   := by
   ext c
-  simp only [evalFn, Set.mem_setOf_eq]
+  simp only [evalFn, Set.mem_ofPred_eq]
   constructor
   · rintro ⟨i, Xs, hlen, hdom, rfl⟩
     match Xs, hlen with

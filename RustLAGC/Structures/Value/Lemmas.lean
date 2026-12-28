@@ -42,7 +42,7 @@ theorem Val.rename_id (v : Val) : v.rename (Renaming.mk (fun y => y) (fun y => y
 
 theorem Val.rename_inv (v : Val) (r : Renaming) (r_bij : r.bijective) : (v.rename r).rename r.inv = v := by
   induction v using Val.induction with
-  | tuple vs ih | arr vs ih => simpa using (List.map_congr_left ih).trans (List.map_id vs)
+  | tuple vs ih | arr vs ih => simpa [Function.comp_def] using (List.map_congr_left ih).trans (List.map_id vs)
   | _ => simp [Place.rename_inv _ r r_bij, r_bij.2.2.2.2.2]
 
 theorem Val.rename_compose (v : Val) (r1 r2 : Renaming) : (v.rename r1).rename r2 = v.rename (r1.compose r2) := by

@@ -211,7 +211,9 @@ theorem applyOnState_noDups (ρ : ConcrMap) (σ : SymState) :
   refine ⟨by simpa [List.map_map, Function.comp_def] using hρ,
     (List.filter_sublist.map _).nodup hσ, ?_⟩
   simp [AssocList.contains_eq]
-  grind
+  rintro a v hv _ w hw hn rfl
+  refine of_decide_eq_true hn ?_
+  simpa [AssocList.contains_eq] using ⟨v, hv⟩
 
 -- Def. 2.6.
 @[simp] def applyOnState (ρ : ConcrMap) (σ : SymState) : SymState :=
@@ -310,7 +312,11 @@ theorem isConcrete_cons (te : _root_.TraceElem) (τ : SymTrace)
     apply hev ev
     obtain ⟨a, ha, h⟩ := List.mem_filterMap.mp hev'
     exact List.mem_filterMap.mpr ⟨a, List.mem_cons_of_mem _ ha, h⟩
-  · cases te <;> simp_all [-symb]
+  · cases te with
+    | state σ => simpa only [eventsSurroundedByFittingStates] using hsur
+    | event σ1 ev σ2 =>
+      simp only [eventsSurroundedByFittingStates, decide_eq_true_eq] at hsur
+      exact hsur.2
 
 -- Def 3.22
 @[simp] def eqModR (τ1 τ2 : SymTrace) (concr1 : τ1.isConcrete) (concr2 : τ2.isConcrete) (xs : List LVar) : Prop :=

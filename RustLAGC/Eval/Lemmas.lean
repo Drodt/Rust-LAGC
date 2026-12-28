@@ -315,7 +315,7 @@ theorem nextExp_tuple_split (es pre post : List RExp) (e : RExp) (stop : RExp �
   have hall : ¬ es.all stop := by
     simp only [List.all_eq_true, not_forall]
     exact ⟨e, splitExprList_mem h, by simp [splitExprList_stop h]⟩
-  rw [nextExp, if_neg hall]
+  rw [nextExp, ite_eq_right hall]
   split <;> rename_i heq <;> rw [h] at heq <;> cases heq
   rfl
 
@@ -325,7 +325,7 @@ theorem nextExp_arr_split (es pre post : List RExp) (e : RExp) (stop : RExp → 
   have hall : ¬ es.all stop := by
     simp only [List.all_eq_true, not_forall]
     exact ⟨e, splitExprList_mem h, by simp [splitExprList_stop h]⟩
-  rw [nextExp, if_neg hall]
+  rw [nextExp, ite_eq_right hall]
   split <;> rename_i heq <;> rw [h] at heq <;> cases heq
   rfl
 
@@ -336,7 +336,7 @@ theorem nextExp_call_split (foo : String) (es pre post : List RExp) (e : RExp) (
   have hall : ¬ es.all RExp.isValue := by
     simp only [List.all_eq_true, not_forall]
     exact ⟨e, splitExprList_mem h, by have := splitExprList_stop h; simpa using this⟩
-  rw [nextExp, if_neg hall]
+  rw [nextExp, ite_eq_right hall]
   split <;> rename_i heq <;> rw [h] at heq <;> cases heq
   rfl
 
