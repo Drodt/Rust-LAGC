@@ -69,6 +69,14 @@ def Val.containsBId (v : Val) (b : BId) : Bool :=
   | arr vs => vs.attach.any fun ⟨v, _⟩ => v.containsBId b
   | _ => false
 
+/-- The value contains a reference, and hence a borrow identifier. -/
+@[simp]
+def Val.hasRef (v : Val) : Bool :=
+  match v with
+  | refS _ _ | refM _ _ => true
+  | tuple vs | arr vs => vs.attach.any fun ⟨v, _⟩ => v.hasRef
+  | b _ | z _ => false
+
 /--
   Pretty-printer for values. Tuples are shown as `(v1, v2, v3)` and arrays as
   `[v1, v2, v3]`, each element printed with this same function.

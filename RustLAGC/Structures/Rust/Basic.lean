@@ -590,6 +590,43 @@ decreasing_by
     | omega
     | (have := List.sizeOf_lt_of_mem ‹_ ∈ _›; (try simp at this); omega)
 
+/-- No literal in the pattern contains a reference. -/
+@[simp]
+def RPat.isSource : RPat → Bool
+  | .wild | .pv _ => true
+  | .v vl => !vl.hasRef
+  | .or p1 p2 => p1.isSource && p2.isSource
+
+/--
+  The expression can be written in a source program: it contains no reference values, neither in
+  expressions nor in patterns, and no `?i`. Evaluation introduces both with arbitrary identifiers, so a
+  fixed one could tell apart runs that only differ in this choice.
+
+  This is not a part of `RExp.wf`, because it does not hold during evaluation: `&x` evaluates to a
+  reference value, and a call to `?i`.
+-/
+def RExp.isSource (e : RExp) : Bool :=
+  match e with
+  | .v vl => !vl.hasRef
+  | .get _ => false
+  | .x _ | .panic | .cont _ => true
+  | .not e | .refS e | .refM e | .ret e | .loop _ e | .brk _ e | .enumerate e _
+  | .tplField e _ => e.isSource
+  | .op e1 _ e2 | .assign e1 e2 | .index e1 e2 | .lframe _ e1 e2 => e1.isSource && e2.isSource
+  | .ife e1 e2 e3 => e1.isSource && e2.isSource && e3.isSource
+  | .arr es | .tuple es | .call _ es => es.attach.all (fun ⟨e, _⟩ => e.isSource)
+  | .block [] e => e.isSource
+  | .block (.decl _ e1 :: s) e | .block (.expr e1 :: s) e =>
+      e1.isSource && (RExp.block s e).isSource
+  | .mtch e arms =>
+      e.isSource && arms.attach.all (fun ⟨⟨pat, body⟩, _⟩ => pat.isSource && body.isSource)
+termination_by e
+decreasing_by
+  all_goals simp_wf
+  all_goals first
+    | omega
+    | (have := List.sizeOf_lt_of_mem ‹_ ∈ _›; (try simp at this); omega)
+
 /--
   Function definition in Rust
 
@@ -724,6 +761,8 @@ def RProg.wf (P : RProg) : Prop :=
   ∧ P.foo.all (fun foo => foo.exp.wf)
   -- all variables are bound before use
   ∧ (P.main :: P.foo).all (fun foo => foo.exp.varsBound foo.par)
+  -- no reference values and no `?i`
+  ∧ (P.main :: P.foo).all (fun foo => foo.exp.isSource)
 
 section Examples
 
@@ -744,5 +783,11 @@ example
   simp [RExp.varsBound]
 example : ¬ (RExp.mtch (.v (.z 5)) [⟨.or (.pv "y") .wild, .x "y"⟩]).varsBound [] := by
   simp [RExp.varsBound]
+
+-- `match &x { &x => 1 }` where the pattern fixes the borrow identifier, and `(&x, 1)`
+example : ¬ (RExp.mtch (.refS (.x "x")) [⟨.v (.refS (.pV "x") ⟨"0"⟩), .v (.z 1)⟩]).isSource := by
+  simp [RExp.isSource]
+example : (RExp.tuple [.refS (.x "x"), .v (.z 1)]).isSource := by
+  simp [RExp.isSource]
 
 end Examples

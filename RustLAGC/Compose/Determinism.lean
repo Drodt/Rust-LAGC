@@ -8,7 +8,7 @@ import RustLAGC.Compose.Lemmas
     hypothesis; it contains no `sorry`.
   - (55) is `Tr_dom_eq`, which is `sorry`.
 
-  The section `Counterexamples` proves that (53) needs its hypothesis on the variables of `e`, and that
+  The section `Counterexamples` proves that (53) needs its hypotheses on `e`, and that
   (55) does not hold as stated.
 -/
 
@@ -283,12 +283,13 @@ def TrUnique (P : RProg) (e : RExp) (σ : SymState) : Prop :=
 /--
   Lemma 3.23, (53).
 
-  `P.wf` ensures that all variables in the functions of `P` are bound. As `e` is an arbitrary expression
-  and not a part of `P`, its variables have to be bound in `σ`, see `not_Tr_unique`. For a whole program
-  `P.wf` is enough, see `RProg.Tr_unique`.
+  `P.wf` ensures that all variables in the functions of `P` are bound, and that they contain no
+  reference values. As `e` is an arbitrary expression and not a part of `P`, it has to satisfy both as
+  well, with its variables bound in `σ`: see `not_Tr_unique` and `not_Tr_unique_ref`. For a whole
+  program `P.wf` is enough, see `RProg.Tr_unique`.
 -/
 theorem Tr_unique (P : RProg) (e : RExp) (σ : SymState) (hP : P.wf)
-    (he : e.varsBound σ.dom)
+    (he : e.varsBound σ.dom) (hs : e.isSource)
     : TrUnique P e σ := by
   refine ⟨TrLim_nonempty P e σ, ?_⟩
   sorry
@@ -296,7 +297,7 @@ theorem Tr_unique (P : RProg) (e : RExp) (σ : SymState) (hP : P.wf)
 /-- (53) for the traces `Tr(P)` of a well-formed program. -/
 theorem RProg.Tr_unique (P : RProg) (hP : P.wf)
     : TrUnique P (.call P.main.iden []) SymState.empty :=
-  _root_.Tr_unique P _ _ hP (by simp [RExp.varsBound])
+  _root_.Tr_unique P _ _ hP (by simp [RExp.varsBound]) (by simp [RExp.isSource])
 
 /--
   Lemma 3.23, (54), as a consequence of (53).
@@ -372,7 +373,7 @@ private theorem free_mem (X : LVar) (b : Bool) (h : X = "a" ∧ b = false ∨ X 
 theorem not_Tr_unique
     : ¬ ∀ (P : RProg) (e : RExp) (σ : SymState), P.wf → TrUnique P e σ := by
   intro h
-  have hP : P0.wf := by simp [RExp.unit, RExp.varsBound]
+  have hP : P0.wf := by simp [RExp.unit, RExp.varsBound, RExp.isSource]
   obtain ⟨_, _, h⟩ := (h P0 eFree σ0 hP).2 _ (free_mem "a" false (.inl ⟨rfl, rfl⟩))
     _ (free_mem "y" true (.inr ⟨rfl, rfl⟩))
   have h : Option.Rel _ (some _) (some _) := h 1
@@ -517,6 +518,66 @@ example (σ : SymState) (X : LVar) (hX : X ∈ σ.dom) (τ : SymTrace) (m : Cont
       simp [patMatch] at hm
       subst hm
       exact ⟨by simp [RExp.rename, hy], Y, fun h => (hfr Y (by simp)).1 (h ▸ hX), rfl⟩
+
+/-! #### (53): reference values in the expression -/
+
+private abbrev w0 := σ0.insert "x" (.val (.z 1))
+
+/-- `match e { RefS(x, 0) => 1, _ => 2 }` -/
+private abbrev refMatch (e : RExp) : RExp :=
+  .mtch e [⟨.v (.refS (.pV "x") ⟨"0"⟩), .v (.z 1)⟩, ⟨.wild, .v (.z 2)⟩]
+
+private abbrev refMatchTr (n : Int) : SymTrace :=
+  [.state w0, .event w0 (.retEv (.z n)) w0]
+
+private theorem refMatch_final (n : Int) : Final P0 ⟨refMatchTr n, [⟨.unit⟩]⟩ := by
+  refine final_value ?_
+  intro _ _ _ h; cases h
+
+private theorem refMatch_mem1
+    : .ofList (refMatchTr 1) ∈ TrLim P0 (.ret (refMatch (.refS (.x "x")))) w0 := by
+  refine .inl ⟨_, ⟨_, stepN_steps (n := 3) ?_, refMatch_final 1⟩, rfl⟩
+  refine ⟨⟨[.state w0], [⟨.ret (refMatch (.v (.refS (.pV "x") ⟨"0"⟩)))⟩]⟩,
+      .silent (σ := w0) (by decide) rfl rfl ?_,
+    ⟨[.state w0, .state w0], [⟨.ret (.v (.z 1))⟩]⟩,
+      .update (σ := w0) (by decide) rfl rfl ?_ (by decide),
+    _, .eval (σ := w0) rfl rfl
+      ⟨[.event w0 (.retEv (.z 1)) w0], .empty, ?_, rfl, rfl, by decide⟩, rfl⟩
+  · rw [eval_eq_nextExp _ _ (by simp)]; simp [nextExp, evalBase, replaceCont]
+  · rw [eval_eq_nextExp _ _ (by simp)]; simp [nextExp, evalBase, matchArm, replaceCont]
+  · rw [eval_eq_nextExp _ _ (by simp)]; simp [nextExp, evalBase]
+
+private theorem refMatch_mem2
+    : .ofList (refMatchTr 2) ∈ TrLim P0 (.ret (refMatch (.refS (.x "x")))) w0 := by
+  refine .inl ⟨_, ⟨_, stepN_steps (n := 4) ?_, refMatch_final 2⟩, rfl⟩
+  refine ⟨⟨[.state w0], [⟨.ret (refMatch (.v (.refS (.pV "x") ⟨"1"⟩)))⟩]⟩,
+      .silent (σ := w0) (by decide) rfl rfl ?_,
+    ⟨[.state w0], [⟨.ret (.mtch (.v (.refS (.pV "x") ⟨"1"⟩)) [⟨.wild, .v (.z 2)⟩])⟩]⟩,
+      .silent (σ := w0) (by decide) rfl rfl ?_,
+    ⟨[.state w0, .state w0], [⟨.ret (.v (.z 2))⟩]⟩,
+      .update (σ := w0) (by decide) rfl rfl ?_ (by decide),
+    _, .eval (σ := w0) rfl rfl
+      ⟨[.event w0 (.retEv (.z 2)) w0], .empty, ?_, rfl, rfl, by decide⟩, rfl⟩
+  · rw [eval_eq_nextExp _ _ (by simp)]; simp [nextExp, evalBase, replaceCont]
+  · rw [eval_eq_nextExp _ _ (by simp)]; simp [nextExp, evalBase, replaceCont]
+  · rw [eval_eq_nextExp _ _ (by simp)]; simp [nextExp, evalBase, matchArm, replaceCont]
+  · rw [eval_eq_nextExp _ _ (by simp)]; simp [nextExp, evalBase]
+
+/--
+  (53) is false for `return match &x { RefS(x, 0) => 1, _ => 2 }`, although all variables are bound: the
+  result depends on the borrow identifier that rule (14) picks. So `Tr_unique` needs `e.isSource`.
+-/
+theorem not_Tr_unique_ref
+    : ¬ ∀ (P : RProg) (e : RExp) (σ : SymState),
+          P.wf → e.varsBound σ.dom → TrUnique P e σ := by
+  intro h
+  have hP : P0.wf := by simp [RExp.unit, RExp.varsBound, RExp.isSource]
+  obtain ⟨_, _, h⟩ := (h P0 _ w0 hP (by simp [RExp.varsBound])).2 _ refMatch_mem1 _ refMatch_mem2
+  have h : Option.Rel _ (some _) (some _) := h 1
+  cases h with
+  | some h =>
+      obtain ⟨r, _, _, _, h⟩ := h.1
+      simp at h
 
 /-! #### (55): variables that no block drops -/
 
