@@ -18,9 +18,10 @@ open SymTrace
 namespace ConcrMap
 
 def fillVal (ρ : ConcrMap) (x : LVar) : SVal → SVal
-  | .sym => match ρ.find? x with
-    | some v => .val v
-    | none => .sym
+  | .sym =>
+      match ρ.find? x with
+      | some v => .val v
+      | none => .sym
   | .val v => .val v
 
 /--
@@ -80,10 +81,12 @@ inductive Step (P : RProg) : Config → Config → Prop where
   | eval (hl : sh.last? = some σ) (hr : sh.running) (h : Extend sh (eval σ e) sh' m)
     : Step P ⟨sh, ⟨e⟩ :: k⟩ ⟨sh', m :: k⟩
   /-- (51): start a function. `wf` makes sure that it has just been invoked. -/
-  | call (hl : sh.last? = some σ) (hf : foo ∈ P.main :: P.foo) (h : Extend sh (evalFn σ foo) sh' m)
+  | call (hl : sh.last? = some σ) (hf : foo ∈ P.main :: P.foo)
+    (h : Extend sh (evalFn σ foo) sh' m)
     : Step P ⟨sh, k⟩ ⟨sh', m :: k⟩
   /-- (52): the top has returned; drop it and let its caller read the value. -/
-  | ret (hl : sh.last? = some σ) (hr : sh.returned? = some v) (h : Extend sh (eval σ e) sh' m)
+  | ret (hl : sh.last? = some σ) (hr : sh.returned? = some v)
+    (h : Extend sh (eval σ e) sh' m)
     : Step P ⟨sh, top :: ⟨e⟩ :: k⟩ ⟨sh', m :: k⟩
 
 /-! ### Global semantics -/
@@ -107,4 +110,5 @@ def Tr (P : RProg) (e : RExp) (σ : SymState) : Set SymTrace :=
 def InfRun (P : RProg) (e : RExp) (σ : SymState) (r : Nat → Config) : Prop :=
   r 0 = .init σ e ∧ ∀ n, Step P (r n) (r (n + 1))
 
-def RProg.Tr (P : RProg) : Set SymTrace := _root_.Tr P (.call P.main.iden []) SymState.empty
+def RProg.Tr (P : RProg) : Set SymTrace :=
+  _root_.Tr P (.call P.main.iden []) SymState.empty

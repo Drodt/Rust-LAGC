@@ -148,7 +148,8 @@ def bijective (r : Renaming) : Prop :=
   ∧ (∀ (y : CId), ∃ (x : CId), r.call x = y)
   ∧ (∀ x : CId, r.callInv (r.call x) = x)
 
-@[simp] def inv (r : Renaming) : Renaming := 
+@[simp]
+def inv (r : Renaming) : Renaming :=
   .mk r.varInv r.var r.borrowInv r.borrow r.callInv r.call
 
 @[simp]

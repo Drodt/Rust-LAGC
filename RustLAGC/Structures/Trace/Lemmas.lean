@@ -251,11 +251,13 @@ theorem EventMarker.rename_compose (ev : EventMarker) (r1 r2 : Renaming)
   cases ev <;> simp only [EventMarker.rename, List.map_map, Function.comp_def,
     Val.rename_compose, EvPar.rename_compose] <;> rfl
 
-theorem EventMarker.eqModR.refl (ev : EventMarker) (xs : List LVar) : ev.eqModR ev xs (fun i => i) :=
+theorem EventMarker.eqModR.refl (ev : EventMarker) (xs : List LVar)
+    : ev.eqModR ev xs (fun i => i) :=
   ⟨.id, by simp, rfl, fun _ _ => rfl, ev.rename_id.symm⟩
 
 theorem EventMarker.eqModR.symm {ev1 ev2 : EventMarker} {xs : List LVar} {r : Renaming}
-    (hr : r.bijective) (h : ev1.eqModR ev2 xs r.call) : ev2.eqModR ev1 xs r.inv.call := by
+    (hr : r.bijective) (h : ev1.eqModR ev2 xs r.call)
+    : ev2.eqModR ev1 xs r.inv.call := by
   obtain ⟨r', hr', hc, hx, rfl⟩ := h
   refine ⟨r'.inv, r'.inv_bij hr', ?_, fun x hxs => ?_, (ev1.rename_inv r' hr').symm⟩
   · funext i
@@ -264,8 +266,8 @@ theorem EventMarker.eqModR.symm {ev1 ev2 : EventMarker} {xs : List LVar} {r : Re
       ((hr'.2.2.2.2.2.2.2.2 j).trans (hr.2.2.2.2.2.2.2.2 j).symm)
   · exact (congrArg r'.varInv (hx x hxs)).symm.trans (hr'.2.2.2.2.1 x)
 
-theorem EventMarker.eqModR.trans {ev1 ev2 ev3 : EventMarker} {xs : List LVar} {κ1 κ2 : CId → CId}
-    (h1 : ev1.eqModR ev2 xs κ1) (h2 : ev2.eqModR ev3 xs κ2)
+theorem EventMarker.eqModR.trans {ev1 ev2 ev3 : EventMarker} {xs : List LVar}
+    {κ1 κ2 : CId → CId} (h1 : ev1.eqModR ev2 xs κ1) (h2 : ev2.eqModR ev3 xs κ2)
     : ev1.eqModR ev3 xs (fun i => κ2 (κ1 i)) := by
   obtain ⟨r1, hr1, rfl, hx1, rfl⟩ := h1
   obtain ⟨r2, hr2, rfl, hx2, rfl⟩ := h2

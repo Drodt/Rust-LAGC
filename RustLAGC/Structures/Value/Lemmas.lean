@@ -42,8 +42,7 @@ theorem Place.rename_compose (p : Place) (r1 r2 : Renaming)
     : (p.rename r1.var).rename r2.var = p.rename (r1.compose r2).var := by
   induction p <;> simp [*]
 
-theorem Val.rename_id (v : Val)
-    : v.rename Renaming.id = v := by
+theorem Val.rename_id (v : Val) : v.rename Renaming.id = v := by
   induction v using Val.induction with
   | tuple vs ih | arr vs ih => simpa using (List.map_congr_left ih).trans (List.map_id vs)
   | _ => simp [Place.rename_id]
@@ -59,14 +58,10 @@ theorem Val.rename_compose (v : Val) (r1 r2 : Renaming)
     : (v.rename r1).rename r2 = v.rename (r1.compose r2) := by
   induction v using Val.induction <;> simp_all [Place.rename_compose]
 
-theorem SVal.rename_id (sv : SVal)
-    : sv.rename Renaming.id
-      = sv := by
+theorem SVal.rename_id (sv : SVal) : sv.rename Renaming.id = sv := by
   induction sv <;> simp [*, Val.rename_id]
 
-theorem renameOptVal_id (o : Option SVal)
-    : renameOptVal o Renaming.id
-      = o := by
+theorem renameOptVal_id (o : Option SVal) : renameOptVal o Renaming.id = o := by
   rcases o with _ | sv
   · rfl
   · simp only [renameOptVal, SVal.rename_id]

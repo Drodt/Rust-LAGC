@@ -78,8 +78,9 @@ theorem SymState.eqModR_trans (σ1 σ2 σ3 : SymState) (xs : List LVar)
     exact ⟨m', by rw [e, e', renameOptVal_compose]; rfl⟩
 
 /-- Equal states define the same variables of `xs`, as required explicitly in Def. 3.20. -/
-theorem SymState.eqModR.mem_dom_iff {σ1 σ2 : SymState} {xs : List LVar} (h : σ1.eqModR σ2 xs)
-    {x : LVar} (hx : x ∈ xs) : x ∈ σ1.dom ↔ x ∈ σ2.dom := by
+theorem SymState.eqModR.mem_dom_iff {σ1 σ2 : SymState} {xs : List LVar}
+    (h : σ1.eqModR σ2 xs) {x : LVar} (hx : x ∈ xs)
+    : x ∈ σ1.dom ↔ x ∈ σ2.dom := by
   obtain ⟨r, hr, hxs, h1, h2⟩ := h
   have hinv : r.varInv x = x := (congrArg r.varInv (hxs x hx)).symm.trans (hr.2.2.2.2.1 x)
   exact ⟨fun h => hxs x hx ▸ (h1 x h).1, fun h => hinv ▸ (h2 x h).1⟩

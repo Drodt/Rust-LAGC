@@ -36,8 +36,9 @@ def IsLim (r : Nat → SymTrace) (t : LimTrace) : Prop := ∀ i, ∃ N, ∀ n �
   (Example 3.18).
 -/
 def TrLim (P : RProg) (e : RExp) (σ : SymState) : Set LimTrace :=
-  {t | (∃ sh ∈ Tr P e σ, t = .ofList sh)
-    ∨ ∃ r, InfRun P e σ r ∧ IsLim (fun n => (r n).sh) t}
+  {t |
+    (∃ sh ∈ Tr P e σ, t = .ofList sh) ∨ ∃ r, InfRun P e σ r ∧ IsLim (fun n => (r n).sh) t
+  }
 
 /-! ### Trace equality modulo renaming (Def. 3.22) for `LimTrace` -/
 
@@ -56,9 +57,9 @@ def LimTrace.eqModR (t1 t2 : LimTrace) (xs : List LVar) : Prop :=
   ∃ r : Renaming, r.bijective ∧ t1.eqModRWith r.call t2 xs
 
 /-- On finite traces, `LimTrace.eqModR` is `SymTrace.eqModR`. -/
-theorem LimTrace.eqModR_ofList (sh1 sh2 : SymTrace) (h1 : sh1.isConcrete) (h2 : sh2.isConcrete)
-    (xs : List LVar) :
-    (ofList sh1).eqModR (ofList sh2) xs ↔ SymTrace.eqModR sh1 sh2 h1 h2 xs := by
+theorem LimTrace.eqModR_ofList (sh1 sh2 : SymTrace) (h1 : sh1.isConcrete)
+    (h2 : sh2.isConcrete) (xs : List LVar)
+    : (ofList sh1).eqModR (ofList sh2) xs ↔ SymTrace.eqModR sh1 sh2 h1 h2 xs := by
   refine exists_congr fun r => and_congr_right fun _ => ?_
   generalize r.call = κ
   have nil_cons : ∀ b t, ¬ (ofList []).eqModRWith κ (ofList (b :: t)) xs := fun b t h => by
@@ -78,19 +79,23 @@ theorem LimTrace.eqModR_ofList (sh1 sh2 : SymTrace) (h1 : sh1.isConcrete) (h2 : 
       · exact h' i
   induction sh1 generalizing sh2 with
   | nil =>
-    cases sh2 with
-    | nil => exact iff_of_true (fun _ => Option.Rel.none) (by simp only [SymTrace.eqModRWith])
-    | cons b t => exact iff_of_false (nil_cons b t) (by simp only [SymTrace.eqModRWith, not_false_eq_true])
+      cases sh2 with
+      | nil =>
+          exact iff_of_true (fun _ => Option.Rel.none)
+            (by simp only [SymTrace.eqModRWith])
+      | cons b t =>
+          exact iff_of_false (nil_cons b t)
+            (by simp only [SymTrace.eqModRWith, not_false_eq_true])
   | cons a s ih =>
-    cases sh2 with
-    | nil =>
-      refine iff_of_false (cons_nil a s) ?_
-      cases a <;> simp only [SymTrace.eqModRWith, not_false_eq_true]
-    | cons b t =>
-      refine (cons_cons a s b t).trans
-        ((and_congr_right fun _ => ih t (isConcrete_cons _ _ h1) (isConcrete_cons _ _ h2)).trans ?_)
-      cases a <;> cases b <;> conv_rhs => unfold SymTrace.eqModRWith
-      all_goals simp only [TraceElem.eqModR, and_assoc, false_and]
+      cases sh2 with
+      | nil =>
+          refine iff_of_false (cons_nil a s) ?_
+          cases a <;> simp only [SymTrace.eqModRWith, not_false_eq_true]
+      | cons b t =>
+          refine (cons_cons a s b t).trans
+            ((and_congr_right fun _ => ih t (isConcrete_cons _ _ h1) (isConcrete_cons _ _ h2)).trans ?_)
+          cases a <;> cases b <;> conv_rhs => unfold SymTrace.eqModRWith
+          all_goals simp only [TraceElem.eqModR, and_assoc, false_and]
 
 /-! `LimTrace.eqModR` is an equivalence relation (Prop. 3.21 for traces). -/
 
@@ -99,13 +104,13 @@ theorem LimTrace.eqModR.refl (t : LimTrace) (xs : List LVar) : t.eqModR t xs := 
   cases t i with
   | none => exact .none
   | some a =>
-    refine .some ?_
-    cases a with
-    | state σ => exact .refl σ xs
-    | event σ1 ev σ2 => exact ⟨.refl ev xs, .refl σ1 xs, .refl σ2 xs⟩
+      refine .some ?_
+      cases a with
+      | state σ => exact .refl σ xs
+      | event σ1 ev σ2 => exact ⟨.refl ev xs, .refl σ1 xs, .refl σ2 xs⟩
 
-theorem LimTrace.eqModR.symm {t1 t2 : LimTrace} {xs : List LVar} (h : t1.eqModR t2 xs) :
-    t2.eqModR t1 xs := by
+theorem LimTrace.eqModR.symm {t1 t2 : LimTrace} {xs : List LVar} (h : t1.eqModR t2 xs)
+    : t2.eqModR t1 xs := by
   obtain ⟨r, hr, h⟩ := h
   refine ⟨r.inv, r.inv_bij hr, fun i => ?_⟩
   have h := h i
@@ -121,8 +126,9 @@ theorem LimTrace.eqModR.symm {t1 t2 : LimTrace} {xs : List LVar} (h : t1.eqModR 
     · exact ⟨h.1.symm hr, SymState.eqModR.symm _ _ _ h.2.1, SymState.eqModR.symm _ _ _ h.2.2⟩
   · exact .none
 
-theorem LimTrace.eqModR.trans {t1 t2 t3 : LimTrace} {xs : List LVar} (h1 : t1.eqModR t2 xs)
-    (h2 : t2.eqModR t3 xs) : t1.eqModR t3 xs := by
+theorem LimTrace.eqModR.trans {t1 t2 t3 : LimTrace} {xs : List LVar}
+    (h1 : t1.eqModR t2 xs) (h2 : t2.eqModR t3 xs)
+    : t1.eqModR t3 xs := by
   obtain ⟨r1, hr1, h1⟩ := h1
   obtain ⟨r2, hr2, h2⟩ := h2
   refine ⟨r1.compose r2, Renaming.compose_bij r1 r2 hr1 hr2, fun i => ?_⟩
@@ -134,19 +140,20 @@ theorem LimTrace.eqModR.trans {t1 t2 t3 : LimTrace} {xs : List LVar} (h1 : t1.eq
   · rename_i a b
     cases h2 with
     | some h2 =>
-      rename_i c
-      refine .some ?_
-      cases a <;> cases b <;> cases c <;> first
-        | exact h1.elim
-        | exact h2.elim
-        | exact SymState.eqModR_trans _ _ _ _ ⟨h1, h2⟩
-        | exact ⟨h1.1.trans h2.1, SymState.eqModR_trans _ _ _ _ ⟨h1.2.1, h2.2.1⟩,
-            SymState.eqModR_trans _ _ _ _ ⟨h1.2.2, h2.2.2⟩⟩
+        rename_i c
+        refine .some ?_
+        cases a <;> cases b <;> cases c <;> first
+          | exact h1.elim
+          | exact h2.elim
+          | exact SymState.eqModR_trans _ _ _ _ ⟨h1, h2⟩
+          | exact ⟨h1.1.trans h2.1, SymState.eqModR_trans _ _ _ _ ⟨h1.2.1, h2.2.1⟩,
+              SymState.eqModR_trans _ _ _ _ ⟨h1.2.2, h2.2.2⟩⟩
   · cases h2; exact .none
 
 /-- Equal traces have the same length, so either both are finite or none is. -/
 theorem LimTrace.eqModR.finite {t1 t2 : LimTrace} {xs : List LVar} (h : t1.eqModR t2 xs)
-    (hf : t1.Finite) : t2.Finite := by
+    (hf : t1.Finite)
+    : t2.Finite := by
   obtain ⟨_, _, h⟩ := h
   obtain ⟨sh, rfl⟩ := hf
   refine ⟨(List.range sh.length).map fun i => (t2 i).getD default, ?_⟩
@@ -171,8 +178,8 @@ private def rank : Option _root_.TraceElem → Nat
   | some (.state _) => 1
   | some (.event ..) => 2
 
-private theorem chop_rank {a b sh : SymTrace} (h : chop a b = some sh) (i : Nat) :
-    sh[i]? = a[i]? ∨ rank a[i]? < rank sh[i]? := by
+private theorem chop_rank {a b sh : SymTrace} (h : chop a b = some sh) (i : Nat)
+    : sh[i]? = a[i]? ∨ rank a[i]? < rank sh[i]? := by
   have app : ∀ c : SymTrace, (a ++ c)[i]? = a[i]? ∨ rank a[i]? < rank (a ++ c)[i]? := by
     intro c
     by_cases hi : i < a.length
@@ -201,49 +208,51 @@ private theorem chop_rank {a b sh : SymTrace} (h : chop a b = some sh) (i : Nat)
   · split at h <;> cases h; exact app _
   · cases h
 
-private theorem Step.rank {P : RProg} {c d : Config} (h : Step P c d) (i : Nat) :
-    d.sh[i]? = c.sh[i]? ∨ _root_.rank c.sh[i]? < _root_.rank d.sh[i]? := by
+private theorem Step.rank {P : RProg} {c d : Config} (h : Step P c d) (i : Nat)
+    : d.sh[i]? = c.sh[i]? ∨ _root_.rank c.sh[i]? < _root_.rank d.sh[i]? := by
   cases h <;> (rename_i h; obtain ⟨_, _, _, _, h, _⟩ := h; exact chop_rank h i)
 
 /-- The limit in Def. 3.13 exists. -/
 theorem InfRun.exists_lim {P : RProg} {e : RExp} {σ : SymState} {r : Nat → Config}
-    (h : InfRun P e σ r) : ∃ t, IsLim (fun n => (r n).sh) t := by
+    (h : InfRun P e σ r)
+    : ∃ t, IsLim (fun n => (r n).sh) t := by
   suffices ∀ i, ∃ N, ∀ n ≥ N, (r n).sh[i]? = (r N).sh[i]? by
     choose N hN using this
     exact ⟨fun i => (r (N i)).sh[i]?, fun i => ⟨N i, hN i⟩⟩
   intro i
   -- the rank of position `i` only grows and is at most 2
-  have key : ∀ k N, 2 - rank (r N).sh[i]? ≤ k → ∃ N, ∀ n ≥ N, (r n).sh[i]? = (r N).sh[i]? := by
+  have key
+      : ∀ k N, 2 - rank (r N).sh[i]? ≤ k → ∃ N, ∀ n ≥ N, (r n).sh[i]? = (r N).sh[i]? := by
     intro k
     induction k with
     | zero =>
-      intro N hk
-      refine ⟨N, fun n hn => ?_⟩
-      induction n, hn using Nat.le_induction with
-      | base => rfl
-      | succ n _ ih =>
-        rcases (h.2 n).rank i with h' | h'
-        · exact h'.trans ih
-        · rw [ih] at h'
-          have : ∀ x, rank x ≤ 2 := by intro x; unfold rank; split <;> omega
-          have := this (r (n + 1)).sh[i]?
-          omega
-    | succ k ih =>
-      intro N hk
-      by_cases hc : ∀ n ≥ N, (r n).sh[i]? = (r N).sh[i]?
-      · exact ⟨N, hc⟩
-      · have : ∃ n ≥ N, rank (r N).sh[i]? < rank (r n).sh[i]? := by
-          by_contra hno
-          push Not at hno
-          refine hc fun n hn => ?_
-          induction n, hn using Nat.le_induction with
-          | base => rfl
-          | succ n hn ih =>
+        intro N hk
+        refine ⟨N, fun n hn => ?_⟩
+        induction n, hn using Nat.le_induction with
+        | base => rfl
+        | succ n _ ih =>
             rcases (h.2 n).rank i with h' | h'
             · exact h'.trans ih
-            · rw [ih] at h'; have := hno (n + 1) (by omega); omega
-        obtain ⟨n, _, hr⟩ := this
-        exact ih n (by omega)
+            · rw [ih] at h'
+              have : ∀ x, rank x ≤ 2 := by intro x; unfold rank; split <;> omega
+              have := this (r (n + 1)).sh[i]?
+              omega
+    | succ k ih =>
+        intro N hk
+        by_cases hc : ∀ n ≥ N, (r n).sh[i]? = (r N).sh[i]?
+        · exact ⟨N, hc⟩
+        · have : ∃ n ≥ N, rank (r N).sh[i]? < rank (r n).sh[i]? := by
+            by_contra hno
+            push Not at hno
+            refine hc fun n hn => ?_
+            induction n, hn using Nat.le_induction with
+            | base => rfl
+            | succ n hn ih =>
+                rcases (h.2 n).rank i with h' | h'
+                · exact h'.trans ih
+                · rw [ih] at h'; have := hno (n + 1) (by omega); omega
+          obtain ⟨n, _, hr⟩ := this
+          exact ih n (by omega)
   exact key 2 0 (by omega)
 
 /-- Every expression has a maximal run, and hence a trace. -/
@@ -286,8 +295,8 @@ theorem Tr_unique (P : RProg) (e : RExp) (σ : SymState) : TrUnique P e σ := by
   (53) is a hypothesis instead of a use of `Tr_unique`, so that this proof does not depend on `sorry`.
   Without it the claim is false, see `not_Tr_finite_or_infinite`.
 -/
-theorem Tr_finite_or_infinite {P : RProg} {e : RExp} {σ : SymState} (h : TrUnique P e σ) :
-    (∀ t ∈ TrLim P e σ, t.Finite) ∨ (∀ t ∈ TrLim P e σ, ¬ t.Finite) := by
+theorem Tr_finite_or_infinite {P : RProg} {e : RExp} {σ : SymState} (h : TrUnique P e σ)
+    : (∀ t ∈ TrLim P e σ, t.Finite) ∨ (∀ t ∈ TrLim P e σ, ¬ t.Finite) := by
   by_cases hf : ∃ t ∈ TrLim P e σ, t.Finite
   · obtain ⟨t, ht, hf⟩ := hf
     exact .inl fun t' ht' => (h.2 t ht t' ht').finite hf
@@ -300,8 +309,8 @@ theorem Tr_finite_or_infinite {P : RProg} {e : RExp} {σ : SymState} (h : TrUniq
   panics, see `not_Tr_dom_eq_call` and `not_Tr_dom_eq_panic`.
 -/
 theorem Tr_dom_eq (P : RProg) (e : RExp) (σ : SymState) (sh : SymTrace)
-    (h : .ofList sh ∈ TrLim P e σ) :
-    ∃ σ', sh.last? = some σ' ∧ ∀ x, x ∈ σ.dom ↔ x ∈ σ'.dom := by
+    (h : .ofList sh ∈ TrLim P e σ)
+    : ∃ σ', sh.last? = some σ' ∧ ∀ x, x ∈ σ.dom ↔ x ∈ σ'.dom := by
   sorry
 
 /-! ### Counterexamples for the current rules -/
@@ -313,15 +322,18 @@ private abbrev tt : SVal := .val (.b true)
 private abbrev ff : SVal := .val (.b false)
 
 private theorem mem_eval_self {σ : SymState} {e : RExp} {c : ContTr}
-    (hn : nextExp e RExp.isValue = (e, id)) (h : c ∈ evalBase σ e) : c ∈ eval σ e := by
+    (hn : nextExp e RExp.isValue = (e, id)) (h : c ∈ evalBase σ e)
+    : c ∈ eval σ e := by
   rwa [eval_of_nextExp_self σ e id hn]
 
 /-! #### (54): variable capture -/
 
 /-- `x = true` -/
 private abbrev body (x : RVar) : RExp := .assign (.x x) (.v (.b true))
+
 /-- `if y { 'l: loop { x = true } } else { () }` -/
 private abbrev ifLoop (y x : RVar) : RExp := .ife (.x y) (.loop "l" (body x)) .unit
+
 /-- `{ let x = true; let y = false; if x { 'l: loop { x = true } } else { () } }` -/
 private abbrev eCap : RExp :=
   .block [.decl "x" (.v (.b true)), .decl "y" (.v (.b false))] (ifLoop "x" "x")
@@ -332,16 +344,22 @@ private abbrev P0 : RProg := .prog [] (.func "main" [] .unit)
 private abbrev s1 := σ0.insert "y" tt
 private abbrev s2 := s1.insert "z" ff
 
-private theorem captured : StepN P0 5 (.init σ0 eCap)
-    ⟨[.state σ0, .state s1, .state s2], [⟨.v (.tuple [])⟩]⟩ := by
-  refine ⟨⟨[.state σ0, .state s1], [⟨.block [.decl "y" (.v (.b false))] (ifLoop "y" "y")⟩]⟩,
-      .update (by decide) rfl (by decide) ?_ (by decide),
+private theorem captured
+    : StepN P0 5 (.init σ0 eCap)
+        ⟨[.state σ0, .state s1, .state s2], [⟨.v (.tuple [])⟩]⟩ := by
+  refine ⟨
+    ⟨[.state σ0, .state s1], [⟨.block [.decl "y" (.v (.b false))] (ifLoop "y" "y")⟩]⟩,
+    .update (by decide) rfl (by decide) ?_ (by decide),
     ⟨[.state σ0, .state s1, .state s2], [⟨.block [] (ifLoop "z" "z")⟩]⟩,
-      .update (by decide) rfl (by decide) ?_ (by decide),
+    .update (by decide) rfl (by decide) ?_ (by decide),
     ⟨_, [⟨.block [] (.ife (.v (.b false)) (.loop "l" (body "z")) .unit)⟩]⟩,
-      .silent (by decide) rfl (by decide) ?_,
-    ⟨_, [⟨.block [] .unit⟩]⟩, .silent (by decide) rfl (by decide) ?_,
-    _, .silent (by decide) rfl (by decide) ?_, rfl⟩
+    .silent (by decide) rfl (by decide) ?_,
+    ⟨_, [⟨.block [] .unit⟩]⟩,
+    .silent (by decide) rfl (by decide) ?_,
+    _,
+    .silent (by decide) rfl (by decide) ?_,
+    rfl
+  ⟩
   · refine mem_eval_self (by simp [nextExp]) ?_
     simp only [evalBase]
     exact ⟨"y", by decide, by simp [RExp.rename, RStmt.rename, RExp.unit]⟩
@@ -367,12 +385,15 @@ private def trueRun : Nat → Config
   | 0 => .init σ0 eCap
   | 1 => ⟨[.state σ0, .state u1], [⟨.block [.decl "y" (.v (.b false))] (ifLoop "a" "a")⟩]⟩
   | 2 => ⟨[.state σ0, .state u1, .state u2], [⟨.block [] (ifLoop "a" "a")⟩]⟩
-  | 3 => ⟨[.state σ0, .state u1, .state u2],
-      [⟨.block [] (.ife (.v (.b true)) (.loop "l" (body "a")) .unit)⟩]⟩
+  | 3 =>
+      ⟨
+        [.state σ0, .state u1, .state u2],
+        [⟨.block [] (.ife (.v (.b true)) (.loop "l" (body "a")) .unit)⟩]
+      ⟩
   | n + 4 => loopRun n [.state σ0, .state u1, .state u2]
 
-private theorem wf_states {L : List SymState} (h : ∀ σ ∈ L, σ.isConcrete) :
-    wf (L.map .state) := by
+private theorem wf_states {L : List SymState} (h : ∀ σ ∈ L, σ.isConcrete)
+    : wf (L.map .state) := by
   have he : ∀ L : List SymState, SymTrace.events (L.map .state) = [] := by
     intro L; induction L <;> simp_all [SymTrace.events]
   have hst : ∀ L : List SymState, SymTrace.states (L.map .state) = L := by
@@ -384,12 +405,12 @@ private theorem wf_states {L : List SymState} (h : ∀ σ ∈ L, σ.isConcrete) 
     induction L with
     | nil => rfl
     | cons a L ih =>
-      cases L with
-      | nil => rfl
-      | cons b L =>
-        have := he (b :: L)
-        simp only [List.map_cons] at this ih ⊢
-        simp only [wfBase, this, ih, containsEv]; decide
+        cases L with
+        | nil => rfl
+        | cons b L =>
+            have := he (b :: L)
+            simp only [List.map_cons] at this ih ⊢
+            simp only [wfBase, this, ih, containsEv]; decide
   have hsy : SymTrace.symb (L.map .state) = [] := by
     rw [symb_eq_flatMap, hst, List.flatMap_eq_nil_iff]
     exact fun σ hσ => List.isEmpty_iff.mp (h σ hσ)
@@ -397,8 +418,8 @@ private theorem wf_states {L : List SymState} (h : ∀ σ ∈ L, σ.isConcrete) 
   simp
 
 private theorem loopRun_step (n : Nat) (L : List SymState) (h : ∀ σ ∈ L, σ.isConcrete)
-    (hl : L.getLast? = some u2) :
-    Step P0 (loopRun n (L.map .state)) (loopRun (n + 1) (L.map .state)) := by
+    (hl : L.getLast? = some u2)
+    : Step P0 (loopRun n (L.map .state)) (loopRun (n + 1) (L.map .state)) := by
   have hlast : SymTrace.last? (L.map .state) = some u2 := by simp [SymTrace.last?, hl]
   have hrun : ∀ L : List SymState, SymTrace.running (L.map .state) := by
     intro L
@@ -413,48 +434,48 @@ private theorem loopRun_step (n : Nat) (L : List SymState) (h : ∀ σ ∈ L, σ
     · rw [List.mem_singleton.mp hσ]; decide
   match n with
   | 0 =>
-    refine .silent (wf_states h) hlast (hrun L) ?_
-    rw [eval_eq_nextExp _ _ (by simp)]; simp [nextExp, evalBase]
+      refine .silent (wf_states h) hlast (hrun L) ?_
+      rw [eval_eq_nextExp _ _ (by simp)]; simp [nextExp, evalBase]
   | 1 =>
-    refine .update (wf_states h) hlast (hrun L) ?_ (by rw [happ]; exact wf_states h')
-    rw [eval_eq_nextExp _ _ (by simp)]; simp [nextExp, evalBase]
+      refine .update (wf_states h) hlast (hrun L) ?_ (by rw [happ]; exact wf_states h')
+      rw [eval_eq_nextExp _ _ (by simp)]; simp [nextExp, evalBase]
   | 2 =>
-    simp only [loopRun, happ]
-    refine .silent (σ := u2) (wf_states h') (by simp [SymTrace.last?]) (hrun _) ?_
-    rw [eval_eq_nextExp _ _ (by simp [RExp.unit])]; simp [nextExp, evalBase, RExp.unit]
+      simp only [loopRun, happ]
+      refine .silent (σ := u2) (wf_states h') (by simp [SymTrace.last?]) (hrun _) ?_
+      rw [eval_eq_nextExp _ _ (by simp [RExp.unit])]; simp [nextExp, evalBase, RExp.unit]
   | n + 3 =>
-    simp only [loopRun, happ]
-    exact loopRun_step n (L ++ [u2]) h' (by simp)
+      simp only [loopRun, happ]
+      exact loopRun_step n (L ++ [u2]) h' (by simp)
 
 private theorem trueRun_inf : InfRun P0 eCap σ0 trueRun := by
   refine ⟨rfl, fun n => ?_⟩
   match n with
   | 0 =>
-    refine .update (by decide) rfl (by decide) ?_ (by decide)
-    refine mem_eval_self (by simp [nextExp]) ?_
-    simp only [evalBase]
-    exact ⟨"a", by decide, by simp [RExp.rename, RStmt.rename, RExp.unit]⟩
+      refine .update (by decide) rfl (by decide) ?_ (by decide)
+      refine mem_eval_self (by simp [nextExp]) ?_
+      simp only [evalBase]
+      exact ⟨"a", by decide, by simp [RExp.rename, RStmt.rename, RExp.unit]⟩
   | 1 =>
-    refine .update (σ := u1) (by decide) rfl (by decide) ?_ (by decide)
-    refine mem_eval_self (by simp [nextExp]) ?_
-    simp only [evalBase]
-    exact ⟨"b", by decide, by simp [RExp.rename, RExp.unit]⟩
+      refine .update (σ := u1) (by decide) rfl (by decide) ?_ (by decide)
+      refine mem_eval_self (by simp [nextExp]) ?_
+      simp only [evalBase]
+      exact ⟨"b", by decide, by simp [RExp.rename, RExp.unit]⟩
   | 2 =>
-    refine .silent (σ := u2) (by decide) rfl (by decide) ?_
-    rw [eval_eq_nextExp _ _ (by simp [RExp.unit])]; simp [nextExp, evalBase]
+      refine .silent (σ := u2) (by decide) rfl (by decide) ?_
+      rw [eval_eq_nextExp _ _ (by simp [RExp.unit])]; simp [nextExp, evalBase]
   | 3 =>
-    refine .silent (σ := u2) (by decide) rfl (by decide) ?_
-    rw [eval_eq_nextExp _ _ (by simp [RExp.unit])]; simp [nextExp, evalBase]
+      refine .silent (σ := u2) (by decide) rfl (by decide) ?_
+      rw [eval_eq_nextExp _ _ (by simp [RExp.unit])]; simp [nextExp, evalBase]
   | n + 4 => exact loopRun_step n [σ0, u1, u2] (by decide) rfl
 
-private theorem loopRun_length (n : Nat) (T : SymTrace) :
-    T.length + n / 3 ≤ (loopRun n T).sh.length := by
+private theorem loopRun_length (n : Nat) (T : SymTrace)
+    : T.length + n / 3 ≤ (loopRun n T).sh.length := by
   match n with
   | 0 | 1 | 2 => simp [loopRun]
   | n + 3 =>
-    have := loopRun_length n (T ++ [.state u2])
-    simp only [loopRun, List.length_append, List.length_singleton] at this ⊢
-    omega
+      have := loopRun_length n (T ++ [.state u2])
+      simp only [loopRun, List.length_append, List.length_singleton] at this ⊢
+      omega
 
 /--
   (54) is false for the current rules, even for a closed expression, a program without functions and
@@ -464,9 +485,9 @@ private theorem loopRun_length (n : Nat) (T : SymTrace) :
   `{ let x = true; let y = false; if x { 'l: loop { x = true } } else { () } }` it can rename `x` to
   `y`. The condition then reads the second variable, and the program terminates instead of looping.
 -/
-theorem not_Tr_finite_or_infinite :
-    ¬ ∀ (P : RProg) (e : RExp) (σ : SymState),
-      (∀ t ∈ TrLim P e σ, t.Finite) ∨ (∀ t ∈ TrLim P e σ, ¬ t.Finite) := by
+theorem not_Tr_finite_or_infinite
+    : ¬ ∀ (P : RProg) (e : RExp) (σ : SymState),
+          (∀ t ∈ TrLim P e σ, t.Finite) ∨ (∀ t ∈ TrLim P e σ, ¬ t.Finite) := by
   intro h
   obtain ⟨t, ht⟩ := trueRun_inf.exists_lim
   rcases h P0 eCap σ0 with h | h
@@ -495,12 +516,16 @@ private abbrev σ1 := σ0.insert "X" (.val (.z 3))
 private abbrev σ2 := σ1.insert "Y" (.val (.z 3))
 
 private abbrev callTr (i : CId) : SymTrace :=
-  [.event σ0 (.invEv "id" i [.z 3]) σ0, .event σ0 (.invREv "id" i [.val (.z 3)]) σ1,
-    .event σ1 (.retEv (.z 3)) σ1, .event σ1 (.compREv i (.val (.z 3))) σ2]
+  [
+    .event σ0 (.invEv "id" i [.z 3]) σ0,
+    .event σ0 (.invREv "id" i [.val (.z 3)]) σ1,
+    .event σ1 (.retEv (.z 3)) σ1,
+    .event σ1 (.compREv i (.val (.z 3))) σ2
+  ]
 
 /-- `id(3)` for `fn id(n) { return n }`. There is no block and no declaration. -/
-private theorem call_mem (i : CId) (hi : i = i0 ∨ i = i1) :
-    .ofList (callTr i) ∈ TrLim P1 (.call "id" [.v (.z 3)]) σ0 := by
+private theorem call_mem (i : CId) (hi : i = i0 ∨ i = i1)
+    : .ofList (callTr i) ∈ TrLim P1 (.call "id" [.v (.z 3)]) σ0 := by
   have hw : ∀ n ≤ 4, wf ((callTr i).take n) := by
     rcases hi with rfl | rfl <;> decide
   refine .inl ⟨_, ⟨[⟨.v (.z 3)⟩], stepN_steps (n := 6) ?_, final_value ?_⟩, rfl⟩
@@ -539,20 +564,27 @@ example : (LimTrace.ofList (callTr i0)).eqModR (.ofList (callTr i1)) σ0.dom := 
     fun σ ev σ' => ⟨hev ev, .refl σ _, .refl σ' _⟩
   refine ⟨r, hr, fun i => ?_⟩
   match i with
-  | 0 => exact .some (by simpa [r, κ, -SymState.empty] using el σ0 (.invEv "id" i0 [.z 3]) σ0)
-  | 1 => exact .some (by simpa [r, κ, -SymState.empty] using el σ0 (.invREv "id" i0 [.val (.z 3)]) σ1)
+  | 0 =>
+      exact .some
+        (by simpa [r, κ, -SymState.empty] using el σ0 (.invEv "id" i0 [.z 3]) σ0)
+  | 1 =>
+      exact .some
+        (by simpa [r, κ, -SymState.empty] using el σ0 (.invREv "id" i0 [.val (.z 3)]) σ1)
   | 2 => exact .some (by simpa [r, κ, -SymState.empty] using el σ1 (.retEv (.z 3)) σ1)
-  | 3 => exact .some (by simpa [r, κ, -SymState.empty] using el σ1 (.compREv i0 (.val (.z 3))) σ2)
+  | 3 =>
+      exact .some
+        (by simpa [r, κ, -SymState.empty] using el σ1 (.compREv i0 (.val (.z 3))) σ2)
   | n + 4 => exact .none
 
 /-! #### (53): borrow identifiers -/
 
 private abbrev v0 := (σ0.insert "x" (.val (.z 1))).insert "r" (.val (.tuple []))
+
 private abbrev refTr (b : BId) : SymTrace :=
   [.state v0, .state (v0.insert "r" (.val (.refS (.pV "x") b)))]
 
-private theorem ref_mem (b : BId) (hb : b = ⟨"0"⟩ ∨ b = ⟨"1"⟩) :
-    .ofList (refTr b) ∈ TrLim P0 (.assign (.x "r") (.refS (.x "x"))) v0 := by
+private theorem ref_mem (b : BId) (hb : b = ⟨"0"⟩ ∨ b = ⟨"1"⟩)
+    : .ofList (refTr b) ∈ TrLim P0 (.assign (.x "r") (.refS (.x "x"))) v0 := by
   have hw : wf (refTr b) := by rcases hb with rfl | rfl <;> decide
   refine .inl ⟨_, ⟨[⟨.unit⟩], stepN_steps (n := 2) ?_, final_value ?_⟩, rfl⟩
   · refine ⟨⟨_, [⟨.assign (.x "r") (.v (.refS (.pV "x") b))⟩]⟩,
@@ -574,33 +606,44 @@ example : (LimTrace.ofList (refTr ⟨"0"⟩)).eqModR (.ofList (refTr ⟨"1"⟩))
   match i with
   | 0 => exact .some (.refl v0 _)
   | 1 =>
-    refine .some ⟨r, hr, fun _ _ => rfl, fun x hx => ⟨hx, ?_⟩, fun x hx => ⟨hx, ?_⟩⟩
-    all_goals
-      have hx : x = "r" ∨ x = "x" := by simpa using hx
-      rcases hx with rfl | rfl <;> simp [r, β, Place.rename]
+      refine .some ⟨r, hr, fun _ _ => rfl, fun x hx => ⟨hx, ?_⟩, fun x hx => ⟨hx, ?_⟩⟩
+      all_goals
+        have hx : x = "r" ∨ x = "x" := by simpa using hx
+        rcases hx with rfl | rfl <;> simp [r, β, Place.rename]
   | n + 2 => exact .none
 
 /-! #### (53): capture by a pattern -/
 
 /-- `fn f(n) { return match 5 { y => n } }` -/
-private abbrev fnF : RFunc := .func "f" ["n"] (.ret (.mtch (.v (.z 5)) [⟨.pv "y", .x "n"⟩]))
+private abbrev fnF : RFunc :=
+  .func "f" ["n"] (.ret (.mtch (.v (.z 5)) [⟨.pv "y", .x "n"⟩]))
+
 private abbrev P2 : RProg := .prog [fnF] (.func "main" [] .unit)
 
 private abbrev m1 (X : LVar) := σ0.insert X (.val (.z 3))
 private abbrev m2 (X : LVar) := (m1 X).insert "y" (.val (.z 5))
+
 /-- The run of `f(3)` where the parameter is renamed to `X` and `w` is returned. -/
 private abbrev matchTr (X : LVar) (w : Val) : SymTrace :=
-  [.event σ0 (.invEv "f" i0 [.z 3]) σ0, .event σ0 (.invREv "f" i0 [.val (.z 3)]) (m1 X),
-    .state (m2 X), .event (m2 X) (.retEv w) (m2 X)]
+  [
+    .event σ0 (.invEv "f" i0 [.z 3]) σ0,
+    .event σ0 (.invREv "f" i0 [.val (.z 3)]) (m1 X),
+    .state (m2 X),
+    .event (m2 X) (.retEv w) (m2 X)
+  ]
 
 -- As `chop` merges the state before an event into the event, the third state is not in the final trace.
 private abbrev matchTr' (X : LVar) (w : Val) : SymTrace :=
-  [.event σ0 (.invEv "f" i0 [.z 3]) σ0, .event σ0 (.invREv "f" i0 [.val (.z 3)]) (m1 X),
+  [
+    .event σ0 (.invEv "f" i0 [.z 3]) σ0,
+    .event σ0 (.invREv "f" i0 [.val (.z 3)]) (m1 X),
     .event (m2 X) (.retEv w) (m2 X),
-    .event (m2 X) (.compREv i0 (.val w)) ((m2 X).insert "Z" (.val w))]
+    .event (m2 X) (.compREv i0 (.val w)) ((m2 X).insert "Z" (.val w))
+  ]
 
-private theorem match_mem (X : LVar) (w : Val) (h : X = "a" ∧ w = .z 3 ∨ X = "y" ∧ w = .z 5) :
-    .ofList (matchTr' X w) ∈ TrLim P2 (.call "f" [.v (.z 3)]) σ0 := by
+private theorem match_mem (X : LVar) (w : Val)
+    (h : X = "a" ∧ w = .z 3 ∨ X = "y" ∧ w = .z 5)
+    : .ofList (matchTr' X w) ∈ TrLim P2 (.call "f" [.v (.z 3)]) σ0 := by
   have hX : X ∉ σ0.dom := by simp
   have hw1 : wf ((matchTr X w).take 1) := by rcases h with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;> decide
   have hw2 : wf ((matchTr X w).take 2) := by rcases h with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;> decide
@@ -643,8 +686,8 @@ theorem not_Tr_unique_match : ¬ TrUnique P2 (.call "f" [.v (.z 3)]) σ0 := by
   have h : Option.Rel _ (some _) (some _) := h 2
   cases h with
   | some h =>
-    obtain ⟨r, _, _, _, h⟩ := h.1
-    simp at h
+      obtain ⟨r, _, _, _, h⟩ := h.1
+      simp at h
 
 /-! #### (55): variables that no block drops -/
 
@@ -652,8 +695,10 @@ theorem not_Tr_unique_match : ¬ TrUnique P2 (.call "f" [.v (.z 3)]) σ0 := by
   (55) is false for `id(3)`: the parameter from rule (34) and the result from rule (36) stay in the
   final state. Neither belongs to a block, so changing rule (40) does not affect this.
 -/
-theorem not_Tr_dom_eq_call : ¬ ∀ sh, .ofList sh ∈ TrLim P1 (.call "id" [.v (.z 3)]) σ0 →
-    ∃ σ', sh.last? = some σ' ∧ ∀ x, x ∈ σ0.dom ↔ x ∈ σ'.dom := by
+theorem not_Tr_dom_eq_call
+    : ¬ ∀ sh,
+          .ofList sh ∈ TrLim P1 (.call "id" [.v (.z 3)]) σ0
+          → ∃ σ', sh.last? = some σ' ∧ ∀ x, x ∈ σ0.dom ↔ x ∈ σ'.dom := by
   intro h
   obtain ⟨σ', hl, hd⟩ := h _ (call_mem i0 (.inl rfl))
   cases hl
@@ -663,9 +708,10 @@ theorem not_Tr_dom_eq_call : ¬ ∀ sh, .ofList sh ∈ TrLim P1 (.call "id" [.v 
   (55) is false for `{ let x = true; panic!() }`: evaluation stops at the panic, before rule (40) can
   drop `x`.
 -/
-theorem not_Tr_dom_eq_panic :
-    ¬ ∀ sh, .ofList sh ∈ TrLim P0 (.block [.decl "x" (.v (.b true))] .panic) σ0 →
-      ∃ σ', sh.last? = some σ' ∧ ∀ x, x ∈ σ0.dom ↔ x ∈ σ'.dom := by
+theorem not_Tr_dom_eq_panic
+    : ¬ ∀ sh,
+          .ofList sh ∈ TrLim P0 (.block [.decl "x" (.v (.b true))] .panic) σ0
+          → ∃ σ', sh.last? = some σ' ∧ ∀ x, x ∈ σ0.dom ↔ x ∈ σ'.dom := by
   intro h
   have hs : StepN P0 2 (.init σ0 (.block [.decl "x" (.v (.b true))] .panic))
       ⟨[.state σ0, .event u1 .panicEv u1], [⟨.block [] (.v (.tuple []))⟩]⟩ := by
@@ -677,7 +723,9 @@ theorem not_Tr_dom_eq_panic :
       simp only [evalBase]
       exact ⟨"a", by decide, by simp [RExp.rename]⟩
     · rw [eval_eq_nextExp _ _ (by simp)]; simp [nextExp, evalBase]
-  have hf : Final P0 ⟨[.state σ0, .event u1 .panicEv u1], [⟨.block [] (.v (.tuple []))⟩]⟩ := by
+  have hf
+      : Final P0
+          ⟨[.state σ0, .event u1 .panicEv u1], [⟨.block [] (.v (.tuple []))⟩]⟩ := by
     intro d hd
     cases hd with
     | eval _ hr _ => exact absurd hr (by decide)

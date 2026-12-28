@@ -588,6 +588,39 @@ mutual
     | .mtch e arms => e.getLoops ++ arms.flatMap RArm.getLoops
 end
 
+mutual
+  @[simp]
+  def RArm.declVars : RArm → List RVar
+    | ⟨.pv x, body⟩ => x :: body.declVars
+    | ⟨_, body⟩ => body.declVars
+
+  @[simp]
+  def RStmt.declVars : RStmt → List RVar
+    | .decl x e => x :: e.declVars
+    | .expr e => e.declVars
+
+  def RExp.declVars : RExp → List RVar
+    | .v _ | .x _ | .get _ | .panic | .cont _ => []
+    | .not e => e.declVars
+    | .op e1 _ e2 => e1.declVars ++ e2.declVars
+    | .ife e1 e2 e3 => e1.declVars ++ e2.declVars ++ e3.declVars
+    | .block s e => s.attach.flatMap (fun ⟨x,_⟩ => x.declVars) ++ e.declVars
+    | .refS e => e.declVars
+    | .refM e => e.declVars
+    | .index e1 e2 => e1.declVars ++ e2.declVars
+    | .enumerate e _ => e.declVars
+    | .tuple es => es.attach.flatMap (fun ⟨x,_⟩ => x.declVars)
+    | .arr es => es.attach.flatMap (fun ⟨x,_⟩ => x.declVars)
+    | .assign e1 e2 => e1.declVars ++ e2.declVars
+    | .loop _ e => e.declVars
+    | .lframe _ _ e => e.declVars
+    | .call _ es => es.attach.flatMap (fun ⟨x,_⟩ => x.declVars)
+    | .ret e => e.declVars
+    | .brk _ e => e.declVars
+    | .tplField e _ => e.declVars
+    | .mtch e arms => e.declVars ++ arms.flatMap RArm.declVars
+end
+
 @[simp]
 def getLoopFromList (es : List RExp) (lbl : Label) : Option RExp :=
   es.find?
@@ -622,6 +655,10 @@ def RProg.getLoop (P : RProg) (lbl : Label) : Option RExp :=
 @[simp]
 def RProg.lookup (P : RProg) (name : String) : Option RFunc :=
   P.foo.find? (fun x => x.iden == name)
+
+@[simp]
+def RProg.declVars (P : RProg) : List RVar :=
+  P.foo.attach.flatMap (fun ⟨x,_⟩ => x.exp.declVars) ++ P.main.exp.declVars
 
 @[simp]
 def RProg.wf (P : RProg) : Prop :=
