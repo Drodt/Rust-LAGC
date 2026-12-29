@@ -249,6 +249,26 @@ theorem renVar_zip_mem {xs Xs : List LVar} (hl : Xs.length = xs.length)
               (fun Y hY h => hX Y (by simp [hY]) (by simp [h]))
               ((List.mem_cons.mp hu).resolve_left ‹_›))
 
+/-! ### Panics -/
+
+theorem Live.mem_openScopes {p D s Y} (h : Live p D s Y) {x : LVar}
+    : x ∈ s.openScopes ↔ ∃ g ∈ Y, x ∈ g := by
+  induction h
+  <;> simp_all [Syn.openScopes, RExp.openScopes, mem_addScope, or_and_right, exists_or,
+        or_comm]
+
+theorem mem_openScopes {D : List LVar} {k : List ContMarker}
+    {Ys : List (List (List LVar))}
+    (h : List.Forall₂ (fun m Y => Live RExp.isValue D (.e m.expr) Y) k Ys) {x : LVar}
+    : x ∈ openScopes k ↔ ∃ g ∈ Ys.flatten, x ∈ g := by
+  induction h with
+  | nil => simp [openScopes]
+  | cons h _ ih =>
+      have h := h.mem_openScopes (x := x)
+      simp only [openScopes, Syn.openScopes] at h ih ⊢
+      rw [List.flatMap_cons, List.mem_append, h, ih]
+      simp only [List.flatten_cons, List.mem_append, or_and_right, exists_or]
+
 /-! ### The invariant -/
 
 /--
@@ -373,6 +393,27 @@ theorem Scoped.step {P : RProg} {D₀ : List LVar} {c d : Config} (hP : P.wf)
                 · exact (h'.not_returned h).elim
                 · simpa using h'
                 · exact absurd h h'
+  | @panic σ k sh hl hp _ _ =>
+      obtain rfl := Option.some.inj (hl₀.symm.trans hl)
+      have hev : (sh ++ [.state (σ₀.removeAll (openScopes k))] : SymTrace).events.getLast?
+          = some .panicEv := by simpa using hp
+      refine ⟨
+        σ₀.removeAll (openScopes k),
+        [[]],
+        hw',
+        by simp,
+        .cons .v .nil,
+        ⟨fun x => ?_, by simp, by simp⟩,
+        by simp,
+        ?_,
+        by simp
+      ⟩
+      · rw [SymState.dom_removeAll, hc.dom, mem_openScopes hk]
+        have := hc.start
+        simp only [List.flatten_cons, List.flatten_nil, List.append_nil, List.not_mem_nil,
+          false_and, exists_false, or_false]
+        grind
+      · rintro ⟨_, _, _, h⟩; rw [hev] at h; cases h
 
 /-- If the evaluation ends with a single value, then only the initial variables are left. -/
 theorem Scoped.dom_eq {D₀ : List LVar} {sh : SymTrace} {v : Val}

@@ -9,7 +9,9 @@ import RustLAGC.Compose.SimStep
   - (54) is `Tr_finite_or_infinite`. As in the paper it is a consequence of (53), which it takes as a
     hypothesis.
   - (55) is `Tr_dom_eq`, for runs that end with a single value. Its proof is an invariant: the state holds
-    exactly the initial variables and those in the scopes of the open blocks (`Scoped`).
+    exactly the initial variables and those in the scopes of the open blocks (`Scoped`). Runs that end
+    with a panic are included, since rule `Step.panic` replaces the call stack by `()`; see
+    `Tr_dom_eq_panic`.
 
   The section `Counterexamples` proves that (53) and (55) need their hypotheses on `e` and `σ`, and that
   (55) does not hold for all maximal traces.
@@ -108,9 +110,8 @@ theorem Tr_finite_or_infinite {P : RProg} {e : RExp} {σ : SymState} (h : TrUniq
   could be added by an assignment, see `not_Tr_dom_eq_free`, and `e.isSource` excludes blocks that already
   have a scope at the start, see `not_Tr_dom_eq_scope`.
 
-  The paper states (55) for all traces. But a trace can also end in the middle of the evaluation. In
-  particular, a panic stops the evaluation while the callers still wait for a result, and their variables
-  stay in the state, see `not_Tr_dom_eq_panic`.
+  The paper states (55) for all traces. But the evaluation can also get stuck, for example at `!()`, see
+  `not_Tr_dom_eq_stuck`. A panic does not get stuck, see `Tr_dom_eq_panic`.
 -/
 theorem Tr_dom_eq (P : RProg) (e : RExp) (σ : SymState) (hP : P.wf)
     (he : e.varsBound σ.dom) (hs : e.isSource) {sh : SymTrace} {v : Val}
@@ -128,6 +129,34 @@ theorem Tr_dom_eq (P : RProg) (e : RExp) (σ : SymState) (hP : P.wf)
     rcases h.cases_head with h | ⟨_, h, _⟩
     · cases h; exact ⟨σ, rfl, fun _ => .rfl⟩
     · exact absurd h.init_isConcrete hc
+
+/-- After a panic, a maximal run ends with `()` as its only expression. -/
+theorem final_panic {P : RProg} {c : Config} {σ : SymState} (hw : wf c.sh)
+    (hl : c.sh.last? = some σ) (hp : c.sh.events.getLast? = some .panicEv)
+    (hf : Final P c)
+    : c.k = [⟨.unit⟩] := by
+  by_contra hk
+  exact hf _ (.panic hl hp hk
+    (wf_state_iff.mpr ⟨hw, SymState.removeAll_isConcrete _ (last_isConcrete hw hl)⟩))
+
+/-- (55) for all traces that end with a panic, no matter where it occurs. -/
+theorem Tr_dom_eq_panic (P : RProg) (e : RExp) (σ : SymState) (hP : P.wf)
+    (he : e.varsBound σ.dom) (hs : e.isSource) {sh : SymTrace} (h : sh ∈ Tr P e σ)
+    (hp : sh.events.getLast? = some .panicEv)
+    : ∃ σ', sh.last? = some σ' ∧ ∀ x, x ∈ σ.dom ↔ x ∈ σ'.dom := by
+  obtain ⟨k, h, hf⟩ := h
+  have hc : σ.isConcrete := by
+    rcases h.cases_head with h | ⟨_, h, _⟩
+    · cases h; simp at hp
+    · exact h.init_isConcrete
+  have hk : ∀ d, Steps P (.init σ e) d → Scoped σ.dom d :=
+    fun d h => by
+      induction h with
+      | refl => exact .init hc he hs
+      | tail _ h ih => exact ih.step hP h
+  obtain ⟨_, _, hw, hl, _⟩ := hk _ h
+  obtain rfl : k = [⟨.unit⟩] := final_panic hw hl hp hf
+  exact Tr_dom_eq P e σ hP he hs h
 
 /-- (55) for a well-formed program: if it ends with a value, all variables have been dropped. -/
 theorem RProg.Tr_dom_eq (P : RProg) (hP : P.wf) {sh : SymTrace} {v : Val}
@@ -190,6 +219,7 @@ private theorem free_mem (X : LVar) (b : Bool)
     cases hd with
     | eval _ hr _ => cases hr
     | call _ _ h => obtain ⟨_, _, _, h⟩ := h.invoked; cases h
+    | panic _ h => cases h
 
 /--
   (53) is false for `{ let x = true; return y }` in the empty state: `y` is neither in the state nor
@@ -218,7 +248,7 @@ private theorem dang_mem (X : LVar) (hX : X = "a" ∨ X = "c")
   have hw : wf [.state d0, .state (d0.insert X tt)] := by rcases hX with rfl | rfl <;> decide
   have hw' : wf [.state d0, .state (d0.insert X tt), .state d0] := by
     rcases hX with rfl | rfl <;> decide
-  refine .inl ⟨_, ⟨[⟨.unit⟩], stepN_steps (n := 2) ?_, final_value ?_⟩, rfl⟩
+  refine .inl ⟨_, ⟨[⟨.unit⟩], stepN_steps (n := 2) ?_, final_value ?_ ?_⟩, rfl⟩
   · refine ⟨⟨_, [⟨.block [] .unit [X]⟩]⟩, .update (σ := d0) (by decide) rfl rfl ?_ hw,
       _, .update (σ := d0.insert X tt) hw rfl rfl ?_ hw', rfl⟩
     · refine mem_eval_self (by simp [nextExp]) ?_
@@ -228,6 +258,7 @@ private theorem dang_mem (X : LVar) (hX : X = "a" ∨ X = "c")
     · rw [eval_eq_nextExp _ _ (by simp [RExp.unit])]
       rcases hX with rfl | rfl <;> simp [nextExp, evalBase, RExp.unit]
   · intro _ _ _ h; cases h
+  · intro h; cases h
 
 /-- In the first state, the reference in `r` refers to the new variable, in the second one it does not. -/
 private theorem dang_ne (xs : List LVar)
@@ -286,7 +317,7 @@ private theorem lit_mem (X : LVar) (hX : X = "a" ∨ X = "c")
     rcases hX with rfl | rfl <;> decide
   have hi : (s0.insert X tt).insert "r" (.val (.refS (.pV "a") ⟨"0"⟩)) = d0.insert X tt := by
     rcases hX with rfl | rfl <;> rfl
-  refine .inl ⟨_, ⟨[⟨.unit⟩], stepN_steps (n := 3) ?_, final_value ?_⟩, rfl⟩
+  refine .inl ⟨_, ⟨[⟨.unit⟩], stepN_steps (n := 3) ?_, final_value ?_ ?_⟩, rfl⟩
   · refine ⟨
       ⟨[.state s0, .state (s0.insert X tt)],
         [⟨.block [] (.assign (.x "r") (.v (.refS (.pV "a") ⟨"0"⟩))) [X]⟩]⟩,
@@ -309,6 +340,7 @@ private theorem lit_mem (X : LVar) (hX : X = "a" ∨ X = "c")
     · rw [eval_eq_nextExp _ _ (by simp [RExp.unit])]
       rcases hX with rfl | rfl <;> simp [nextExp, evalBase, RExp.unit]
   · intro _ _ _ h; cases h
+  · intro h; cases h
 
 /--
   (53) is false for `{ let x = true; r = RefS(a, 0) }`, although all variables are bound: rule (38) can
@@ -370,15 +402,12 @@ theorem not_Tr_dom_eq_scope
 
 /-! #### (55) for traces that end without a value -/
 
-private abbrev i0 : CId := ⟨0⟩
-private abbrev P1 : RProg := .prog [.func "f" [] .panic] (.func "main" [] .unit)
-
 /--
-  (55) is false for `{ let x = true; f() }` with `fn f() { panic!() }`: the panic removes the blocks of
-  `f`, but the caller still waits for the result, with `x` in its scope. So `Tr_dom_eq` needs the
-  restriction to runs that end with a single value.
+  (55) is false for `{ let x = true; !() }`: no rule applies to `!()`, so the evaluation is stuck with `x`
+  in the state. So `Tr_dom_eq` needs the restriction to runs that end with a single value. A type system
+  has to exclude such expressions.
 -/
-theorem not_Tr_dom_eq_panic
+theorem not_Tr_dom_eq_stuck
     : ¬ ∀ (P : RProg) (e : RExp) (σ : SymState) (sh : SymTrace),
           P.wf
           → e.varsBound σ.dom
@@ -387,18 +416,70 @@ theorem not_Tr_dom_eq_panic
           → sh ∈ Tr P e σ
           → ∃ σ', sh.last? = some σ' ∧ ∀ x, x ∈ σ.dom ↔ x ∈ σ'.dom := by
   intro h
-  have hP : P1.wf := by simp [RExp.unit, RExp.varsBound, RExp.isSource]
+  have hP : P0.wf := by simp [RExp.unit, RExp.varsBound, RExp.isSource]
+  have hs : StepN P0 1 (.init σ0 (.block [.decl "x" (.v (.b true))] (.not .unit)))
+      ⟨[.state σ0, .state u1], [⟨.block [] (.not .unit) ["a"]⟩]⟩ := by
+    refine ⟨_, .update (by decide) rfl (by decide) ?_ (by decide), rfl⟩
+    refine mem_eval_self (by simp [nextExp]) ?_
+    simp only [evalBase]
+    exact ⟨"a", ⟨by simp, by simp [RExp.declVars, RExp.unit], by decide⟩,
+      by simp [RExp.rename, RExp.unit]⟩
+  have hf : Final P0 ⟨[.state σ0, .state u1], [⟨.block [] (.not .unit) ["a"]⟩]⟩ := by
+    intro d hd
+    cases hd with
+    | eval _ _ h =>
+        obtain ⟨_, _, h, _⟩ := h
+        rw [eval_eq_nextExp _ _ (by simp [RExp.unit])] at h
+        simp [nextExp, evalBase, replaceCont, RExp.unit] at h
+        obtain ⟨_, h, _⟩ := h
+        exact h
+    | call _ _ h => obtain ⟨_, _, _, h⟩ := h.invoked; cases h
+    | panic _ h => cases h
+  obtain ⟨σ', hl, hd⟩ := h _ _ _ _ hP (by simp [RExp.varsBound, RExp.unit])
+    (by simp [RExp.isSource, RExp.unit]) (by simp) ⟨_, stepN_steps hs, hf⟩
+  cases hl
+  exact absurd ((hd "a").mpr (by decide)) (by decide)
+
+end Counterexamples
+
+/-! ### A panic in a function -/
+
+section Examples
+
+private abbrev i0 : CId := ⟨0⟩
+private abbrev P1 : RProg := .prog [.func "f" [] .panic] (.func "main" [] .unit)
+
+/--
+  `{ let x = true; f() }` with `fn f() { panic!() }`: after the panic, the caller still waits for the
+  result, with `x` in its scope. Rule `Step.panic` drops `x` and ends the evaluation with `()`.
+-/
+example
+    : [
+        .state σ0,
+        .event u1 (.invEv "f" i0 []) u1,
+        .event u1 (.invREv "f" i0 []) u1,
+        .event u1 .panicEv u1,
+        .state σ0
+      ]
+      ∈ Tr P1 (.block [.decl "x" (.v (.b true))] (.call "f" [])) σ0 := by
   let t : SymTrace :=
     [
       .state σ0,
       .event u1 (.invEv "f" i0 []) u1,
       .event u1 (.invREv "f" i0 []) u1,
-      .event u1 .panicEv u1
+      .event u1 .panicEv u1,
+      .state σ0
     ]
-  have hw : ∀ n ≤ 4, wf (t.take n) := by decide
-  have hs : StepN P1 5 (.init σ0 (.block [.decl "x" (.v (.b true))] (.call "f" [])))
-      ⟨t, [⟨.v (.tuple [])⟩, ⟨.block [] (.get i0) ["a"]⟩]⟩ := by
-    refine ⟨⟨[.state σ0, .state u1], [⟨.block [] (.call "f" []) ["a"]⟩]⟩,
+  have hw : ∀ n ≤ 5, wf (t.take n) := by decide
+  let k : List ContMarker := [⟨.unit⟩, ⟨.block [] (.get i0) ["a"]⟩]
+  have hx : Step P1 ⟨t.take 4, k⟩ ⟨t, [⟨.unit⟩]⟩ := by
+    have ho : openScopes k = ["a"] := by simp [k, openScopes, RExp.openScopes, RExp.unit]
+    have h := Step.panic (P := P1) (sh := t.take 4) (σ := u1) (k := k) rfl rfl (by simp [k])
+      (by rw [ho]; decide)
+    rw [ho] at h
+    exact h
+  refine ⟨[⟨.unit⟩], stepN_steps (n := 6) ?_, final_value ?_ ?_⟩
+  · refine ⟨⟨[.state σ0, .state u1], [⟨.block [] (.call "f" []) ["a"]⟩]⟩,
         .update (by decide) rfl (by decide) ?_ (by decide),
       ⟨t.take 2, [⟨.block [] (.get i0) ["a"]⟩]⟩,
         .eval (σ := u1) rfl rfl
@@ -410,23 +491,16 @@ theorem not_Tr_dom_eq_panic
             rfl, rfl, hw 3 (by omega)⟩,
       ⟨t.take 3 ++ [.state u1], [⟨.panic⟩, ⟨.block [] (.get i0) ["a"]⟩]⟩,
         .update (σ := u1) (σ' := u1) (hw 3 (by omega)) rfl rfl ?_ (by decide),
-      _, .eval (σ := u1) rfl rfl
-        ⟨[.event u1 .panicEv u1], .empty, ?_, rfl, rfl, hw 4 (by omega)⟩, rfl⟩
-    · refine mem_eval_self (by simp [nextExp]) ?_
+      ⟨t.take 4, [⟨.unit⟩, ⟨.block [] (.get i0) ["a"]⟩]⟩, .eval (σ := u1) rfl rfl
+        ⟨[.event u1 .panicEv u1], .empty, ?_, rfl, rfl, hw 4 (by omega)⟩,
+      _, hx, rfl⟩
+    · rw [eval_of_nextExp_self _ _ id (by simp [nextExp])]
       simp only [evalBase]
       exact ⟨"a", ⟨by simp, by simp [RExp.declVars], by decide⟩, by simp [RExp.rename]⟩
     · rw [eval_eq_nextExp _ _ (by simp)]; simp [nextExp, evalBase, replaceCont]
     · rw [eval_eq_nextExp _ _ (by simp)]; simp [nextExp, evalBase]
-    · rw [eval_eq_nextExp _ _ (by simp)]; simp [nextExp, evalBase]
-  have hf : Final P1 ⟨t, [⟨.v (.tuple [])⟩, ⟨.block [] (.get i0) ["a"]⟩]⟩ := by
-    intro d hd
-    cases hd with
-    | eval _ hr _ => exact absurd hr (by decide)
-    | call _ _ h => obtain ⟨_, _, _, h⟩ := h.invoked; cases h
-    | ret _ hr _ => cases hr
-  obtain ⟨σ', hl, hd⟩ := h _ _ _ _ hP (by simp [RExp.varsBound]) (by simp [RExp.isSource])
-    (by simp) ⟨_, stepN_steps hs, hf⟩
-  cases hl
-  exact absurd ((hd "a").mpr (by decide)) (by decide)
+    · rw [eval_eq_nextExp _ _ (by simp)]; simp [nextExp, evalBase, RExp.unit]
+  · intro _ _ _ h; cases h
+  · intro _; rfl
 
-end Counterexamples
+end Examples

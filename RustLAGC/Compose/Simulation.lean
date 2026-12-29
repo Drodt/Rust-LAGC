@@ -568,12 +568,7 @@ theorem Sim.eval_exists (h : Sim xs A B C σ σ' sh sh' k k') {used used' : Used
       · simp only [ConcrMap.fillTrace, List.map_cons, List.map_nil, ConcrMap.fillElem,
           hf', ConcrMap.empty_fill (h2 hc')]
         exact (chop_states_iff h.lastState').mpr rfl
-      · simp only [ConcrMap.fillTrace, List.map_cons, List.map_nil, ConcrMap.fillElem, hf]
-          at hs
-        rw [(chop_states_iff h.lastState).mp hs] at hw
-        have := ((wf_state_iff (last?_ne_nil h.lastState)).mp hw).2.2
-        exact (wf_state_iff (last?_ne_nil h.lastState')).mpr
-          ⟨h.wf', h2 hc', by rwa [← h.panic]⟩
+      · exact wf_state_iff.mpr ⟨h.wf', h2 hc'⟩
   | panic =>
       simp only [ConcrMap.fillTrace, List.map_cons, List.map_nil, ConcrMap.fillElem, hf]
         at hs

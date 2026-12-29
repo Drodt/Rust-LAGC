@@ -9,6 +9,9 @@ import RustLAGC.Wf.Basic
 
   Two deliberate deviations from the paper, both explained where they occur:
   `ConcrMap.fill` (concretization keeps the domain of a state) and `SymTrace.running`.
+
+  The rule `Step.panic` is an addition to rules (50) to (52), proposed for the paper: after a panic it drops
+  the variables of all open blocks, so that Lemma 3.23, (55), also holds for evaluations that panic.
 -/
 
 open SymTrace
@@ -90,6 +93,35 @@ def SymTrace.containsVar (sh : SymTrace) (x : LVar) : Bool := sh.states.any (x �
 /-- The names that are not fresh in the configuration; `Used` explains why. -/
 def Config.used (c : Config) : Used := ⟨c.containsBId, c.sh.containsVar⟩
 
+/-! #### Panics -/
+
+/--
+  The variables in the scopes of the open blocks of `e`: those in which the evaluation is currently
+  taking place. All other blocks in `e` have not been evaluated yet, so their scopes are empty.
+-/
+def RExp.openScopes : RExp → List LVar
+  | .v _ | .x _ | .get _ | .panic | .cont _ | .loop _ _ => []
+  | .not e
+  | .ret e
+  | .brk _ e
+  | .refS e
+  | .refM e
+  | .enumerate e _
+  | .tplField e _
+  | .ife e _ _
+  | .mtch e _
+  | .lframe _ _ e => e.openScopes
+  | .op e1 _ e2 | .index e1 e2 | .assign e1 e2 => e1.openScopes ++ e2.openScopes
+  | .tuple es | .arr es | .call _ es => es.attach.flatMap fun ⟨e, _⟩ => e.openScopes
+  | .block [] e xs => xs ++ e.openScopes
+  | .block (.expr e :: _) _ xs => xs ++ e.openScopes
+  | .block (.decl _ e :: _) _ xs => xs ++ e.openScopes
+
+/-- The variables in the scopes of all open blocks on the call stack. -/
+def openScopes (k : List ContMarker) : List LVar := k.flatMap (·.expr.openScopes)
+
+/-! #### All rules -/
+
 inductive Step (P : RProg) : Config → Config → Prop where
   /-- (50): evaluate the top of the stack. -/
   | eval (hl : sh.last? = some σ) (hr : sh.running)
@@ -103,6 +135,13 @@ inductive Step (P : RProg) : Config → Config → Prop where
   | ret (hl : sh.last? = some σ) (hr : sh.returned? = some v)
     (h : Extend sh (eval σ e (Config.used ⟨sh, ⟨e⟩ :: k⟩)) sh' m)
     : Step P ⟨sh, top :: ⟨e⟩ :: k⟩ ⟨sh', m :: k⟩
+  /--
+    After a panic, all open blocks are left at once: their variables are dropped, and `()` remains as the
+    only expression. Without `hk`, the rule could be applied forever, as the panic stays the last event.
+  -/
+  | panic (hl : sh.last? = some σ) (hp : sh.events.getLast? = some .panicEv)
+    (hk : k ≠ [⟨.unit⟩]) (hw : wf (sh ++ [.state (σ.removeAll (openScopes k))]))
+    : Step P ⟨sh, k⟩ ⟨sh ++ [.state (σ.removeAll (openScopes k))], [⟨.unit⟩]⟩
 
 /-! ### Global semantics -/
 

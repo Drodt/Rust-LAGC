@@ -188,20 +188,11 @@ theorem wf_iff {sh : SymTrace} : wf sh ↔ (∀ te ∈ sh, te.ok) ∧ wfBase sh.
   simp only [wf, Bool.decide_and, Bool.and_eq_true, decide_eq_true_eq,
     SymTrace.isConcrete_iff]
 
-theorem wf_state_iff {sh : SymTrace} {τ : SymState} (hne : sh ≠ [])
-    : wf (sh ++ [.state τ]) ↔ wf sh ∧ τ.isConcrete ∧ .panicEv ∉ sh.events := by
+theorem wf_state_iff {sh : SymTrace} {τ : SymState}
+    : wf (sh ++ [.state τ]) ↔ wf sh ∧ τ.isConcrete := by
   simp only [wf_iff, List.mem_append, List.mem_singleton, List.reverse_append,
     List.reverse_singleton, List.singleton_append]
-  have : wfBase (.state τ :: sh.reverse) ↔ wfBase sh.reverse ∧ .panicEv ∉ sh.events := by
-    have hr : sh.reverse ≠ [] := by simpa using hne
-    rcases hs : sh.reverse with _ | ⟨a, l⟩
-    · exact absurd hs hr
-    · rw [wfBase]
-      · rw [← hs]
-        simp only [Bool.decide_and, Bool.and_eq_true, decide_eq_true_eq, containsEv_iff]
-        simp only [SymTrace.events, List.filterMap_reverse, List.mem_reverse]
-      · simp
-  rw [this]
+  rw [wfBase]
   simp only [or_imp, forall_and, forall_eq, TraceElem.ok]
   tauto
 
@@ -224,9 +215,7 @@ theorem wf_base {sh : SymTrace} (h : wf sh) : wf sh.base := by
   · rename_i σ hl
     obtain ⟨ys, rfl⟩ := List.getLast?_eq_some_iff.mp hl
     rw [List.dropLast_concat]
-    by_cases hy : ys = []
-    · subst hy; rfl
-    · exact ((wf_state_iff hy).mp h).1
+    exact (wf_state_iff.mp h).1
   · exact h
 
 theorem wfEv_inv_iff {sh : SymTrace} {f : String} {i : CId} {vs : List Val}
@@ -485,3 +474,11 @@ theorem invR_intro {sh : SymTrace} {σ : SymState} {f : String} {i : CId} {Xs : 
     refine wf_event_iff.mpr ⟨wf_base hw, ⟨hc, h1, by simp, h2⟩, ?_, ?_⟩
     · rw [wfEv_invR_iff, SymTrace.events_base]; exact hr
     · rwa [SymTrace.events_base]
+
+/-! ### The rule for panics -/
+
+/-- `openScopes` for one expression or a list of them. -/
+def Syn.openScopes : Syn → List LVar
+  | .e a => a.openScopes
+  | .es l => l.flatMap (·.openScopes)
+  | .arms _ => []

@@ -40,12 +40,14 @@ def wfEv (ev : EventMarker) (sh : SymTrace) : Bool :=
               | .var _ => none
               | .val v => some v).get!)
 
+/--
+  `wf` on reversed traces. As in the paper, states do not influence the well-formedness: after a panic,
+  rule `Step.panic` still drops the variables of the open blocks. But no event may follow a panic.
+-/
 @[simp]
 def wfBase : SymTrace → Bool
   | [] => true
-  | [.state _] => true
-  | (.state _) :: sh =>
-      (wfBase sh) ∧ ¬(containsEv (SymTrace.events sh) EventMarker.panicEv)
+  | (.state _) :: sh => wfBase sh
   | (.event _ ev _) :: sh =>
       wfBase sh ∧ wfEv ev sh ∧ ¬(containsEv (SymTrace.events sh) EventMarker.panicEv)
 
@@ -61,6 +63,12 @@ private abbrev τ0 : SymTrace :=
   [.event σ0 (EventMarker.panicEv) σ0, .event σ0 (EventMarker.invEv "foo" cid0 [.z 3]) σ0]
 
 example : ¬wf τ0 := by decide
+
+-- A state may follow a panic, an event must not
+example : wf [.event σ0 .panicEv σ0, .state σ0] := by decide
+
+example : ¬wf [.event σ0 .panicEv σ0, .state σ0, .event σ0 (.retEv (.z 3)) σ0] := by
+  decide
 
 private abbrev τ1 : SymTrace :=
   [

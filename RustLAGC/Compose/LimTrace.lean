@@ -234,7 +234,10 @@ private theorem chop_rank {a b sh : SymTrace} (h : chop a b = some sh) (i : Nat)
 
 private theorem Step.rank {P : RProg} {c d : Config} (h : Step P c d) (i : Nat)
     : d.sh[i]? = c.sh[i]? ∨ _root_.rank c.sh[i]? < _root_.rank d.sh[i]? := by
-  cases h <;> (rename_i h; obtain ⟨_, _, _, _, h, _⟩ := h; exact chop_rank h i)
+  cases h with
+  | panic hl => exact chop_rank (chop_states hl) i
+  | eval _ _ h | call _ _ h | ret _ _ h =>
+      obtain ⟨_, _, _, _, h, _⟩ := h; exact chop_rank h i
 
 /-- The limit in Def. 3.13 exists. -/
 theorem InfRun.exists_lim {P : RProg} {e : RExp} {σ : SymState} {r : Nat → Config}

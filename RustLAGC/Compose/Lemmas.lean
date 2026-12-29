@@ -6,7 +6,9 @@ open SymTrace
 /-! ### Basic properties -/
 
 theorem Step.wf {P : RProg} {c d : Config} (h : Step P c d) : wf d.sh := by
-  cases h <;> (rename_i h; obtain ⟨_, _, _, _, _, h⟩ := h; exact h)
+  cases h with
+  | panic _ _ _ hw => exact hw
+  | eval _ _ h | call _ _ h | ret _ _ h => obtain ⟨_, _, _, _, _, h⟩ := h; exact h
 
 theorem Steps.wf {P : RProg} {c d : Config} (h : Steps P c d) (hc : wf c.sh)
     : wf d.sh := by
@@ -179,9 +181,13 @@ theorem Extend.invoked {sh sh' : SymTrace} {σ : SymState} {foo : RFunc} {used :
       | invEv f i vs => exact ⟨f, i, vs, rfl⟩
       | _ => cases hw
 
-/-- A single value is final, unless a call or a return is still pending. -/
+/--
+  A single value is final, unless a call is still pending. After a panic, only `()` is final: see
+  `Step.panic`.
+-/
 theorem final_value {P : RProg} {sh : SymTrace} {v : Val}
     (h : ∀ f i vs, (SymTrace.events sh).getLast? ≠ some (.invEv f i vs))
+    (hp : (SymTrace.events sh).getLast? = some .panicEv → v = .tuple [])
     : Final P ⟨sh, [⟨.v v⟩]⟩ := by
   intro d hs
   cases hs with
@@ -190,6 +196,7 @@ theorem final_value {P : RProg} {sh : SymTrace} {v : Val}
       rw [eval_of_nextExp_self _ _ id (by simp [nextExp])] at hm
       exact hm
   | call _ _ h' => obtain ⟨f, i, vs, h'⟩ := h'.invoked; exact h f i vs h'
+  | panic _ hp' hk => exact hk (by rw [hp hp']; rfl)
 
 section Examples
 
@@ -286,12 +293,14 @@ private theorem callId
 example
     : singleton (σ0.insert "b" (.val (.b false)))
       ∈ Tr P (.not (.x "b")) (σ0.insert "b" (.val (.b false))) := by
-  refine ⟨[⟨.v (.b true)⟩], stepN_steps notB, final_value ?_⟩
-  intro _ _ _ h; cases h
+  refine ⟨[⟨.v (.b true)⟩], stepN_steps notB, final_value ?_ ?_⟩
+  · intro _ _ _ h; cases h
+  · intro h; cases h
 
 example : tCall ∈ Tr P (.call "id" [.v (.z 3)]) σ0 := by
-  refine ⟨[⟨.v (.z 3)⟩], stepN_steps callId, final_value ?_⟩
-  intro _ _ _ h; cases h
+  refine ⟨[⟨.v (.z 3)⟩], stepN_steps callId, final_value ?_ ?_⟩
+  · intro _ _ _ h; cases h
+  · intro h; cases h
 
 -- Why `fill`: with Def. 2.6 the reaction to `id(3)` cannot be joined to the invocation
 example

@@ -319,6 +319,46 @@ theorem Sim.call {P : RProg} (hP : P.wf) (h : Sim xs A B C σ σ' sh sh' k k') {
     · rw [hz₂]
       exact fun X hX => ⟨by rintro u v ⟨rfl, hu⟩ rfl; exact (hXf' _ hX).1 hu, (hXf' X hX).2.1⟩
 
+/-! ### The rule for panics -/
+
+theorem Alpha.openScopes {V : Val → Val → Prop} {C : CId → CId → Prop}
+    {R : LVar → LVar → Prop} {s t : Syn} (h : Alpha V C R s t)
+    : List.Forall₂ R s.openScopes t.openScopes := by
+  induction h <;> simp only [Syn.openScopes, RExp.openScopes] at *
+  case op ih1 ih2 | assign ih1 ih2 | index ih1 ih2 => exact forall₂_append ih1 ih2
+  case block hx _ ih | expr hx _ _ ih _ | decl hx _ _ ih _ => exact forall₂_append hx ih
+  case cons ih1 ih2 => simpa using forall₂_append ih1 ih2
+  all_goals first | exact .nil | simp_all
+
+theorem Sim.openScopes (h : Sim xs A B C σ σ' sh sh' k k')
+    : List.Forall₂ A (openScopes k) (openScopes k') := by
+  have := h.stack
+  clear h
+  induction this with
+  | nil => exact .nil
+  | cons h _ ih =>
+      simp only [_root_.openScopes, List.flatMap_cons]
+      exact forall₂_append (Alpha.openScopes h) ih
+
+theorem ValRel.eq_unit {A : LVar → LVar → Prop} {B : BId → BId → Prop} {v : Val}
+    (h : ValRel A B v (.tuple []))
+    : v = .tuple [] := by
+  cases v with
+  | tuple vs =>
+      cases vs with
+      | nil => rfl
+      | cons => simp at h
+  | _ => simp at h
+
+theorem Sim.eq_unit (h : Sim xs A B C σ σ' sh sh' k k') (hk : k' = [⟨.unit⟩])
+    : k = [⟨.unit⟩] := by
+  have h := h.stack
+  subst hk
+  obtain ⟨⟨e⟩, _, h1, h2, rfl⟩ := List.forall₂_cons_right_iff.mp h
+  cases h2
+  cases h1 with
+  | v h => rw [ValRel.eq_unit h]; rfl
+
 /-! ### All rules -/
 
 /--
@@ -347,6 +387,7 @@ theorem Sim.step {P : RProg} (hP : P.wf) (h : Sim xs A B C σ σ' sh sh' k k')
           obtain ⟨_, _, _, h3⟩ := hx'.invoked
           simp [SymTrace.running, h3, -SymTrace.events] at hr'
       | ret _ hr₂ _ => rw [not_running_of_returned hr₂] at hr'; cases hr'
+      | panic _ hp _ _ => simp [SymTrace.running, hp, -SymTrace.events] at hr'
   | call hl hf hx =>
       cases last h.lastState hl
       obtain ⟨⟨s', m', h1⟩, h2⟩ := h.call hP hf hx
@@ -356,6 +397,7 @@ theorem Sim.step {P : RProg} (hP : P.wf) (h : Sim xs A B C σ σ' sh sh' k k')
       | eval _ hr' _ => simp [SymTrace.running, h3, -SymTrace.events] at hr'
       | call hl' hf' hx' => cases last h.lastState' hl'; exact h2 _ hf' _ _ hx'
       | ret _ hr₂ _ => simp [SymTrace.returned?, h3, -SymTrace.events] at hr₂
+      | panic _ hp _ _ => rw [h3] at hp; cases hp
   | ret hl hr hx =>
       cases last h.lastState hl
       obtain ⟨_, _, _, hk, rfl⟩ := List.forall₂_cons_left_iff.mp h.stack
@@ -370,6 +412,41 @@ theorem Sim.step {P : RProg} (hP : P.wf) (h : Sim xs A B C σ σ' sh sh' k k')
           obtain ⟨_, _, _, h3⟩ := hx'.invoked
           simp [SymTrace.returned?, h3, -SymTrace.events] at hr'
       | ret hl' _ hx' => cases last h.lastState' hl'; exact h2 _ _ hx'
+      | panic _ hp _ _ => simp [SymTrace.returned?, hp, -SymTrace.events] at hr'
+  | panic hl hp hk hw =>
+      cases last h.lastState hl
+      have hp' : sh'.events.getLast? = some .panicEv := by
+        have := h.lastEv
+        rw [hp] at this
+        generalize sh'.events.getLast? = o at this
+        cases this; rfl
+      have hc' := last_isConcrete h.wf' h.lastState'
+      refine ⟨
+        ⟨
+          _,
+          .panic h.lastState' hp' (fun h' => hk (h.eq_unit h'))
+            (wf_state_iff.mpr ⟨h.wf', SymState.removeAll_isConcrete _ hc'⟩)
+        ⟩,
+        fun s' l' hs' => ?_
+      ⟩
+      cases hs' with
+      | eval _ hr _ => simp [SymTrace.running, hp', -SymTrace.events] at hr
+      | call _ _ hx' =>
+          obtain ⟨_, _, _, h3⟩ := hx'.invoked
+          rw [h3] at hp'; cases hp'
+      | ret _ hr _ => simp [SymTrace.returned?, hp', -SymTrace.events] at hr
+      | panic hl' _ _ hw' =>
+          cases last h.lastState' hl'
+          exact ⟨
+            A,
+            B,
+            C,
+            _,
+            _,
+            h.addState h.injA (fun _ _ h => h)
+              (h.state.removeAll h.injA h.openScopes) (fun _ _ h => .inl h)
+              (.cons (.v (by simp [ValRel, ValsRel])) .nil) hw hw'
+          ⟩
 
 /-! ### Maximal runs -/
 
@@ -524,5 +601,6 @@ theorem Step.init_isConcrete {P : RProg} {e : RExp} {σ : SymState} {d : Config}
   cases h with
   | eval _ _ h => exact key h
   | call _ _ h => exact key h
+  | panic _ hp => simp at hp
 
 end
