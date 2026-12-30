@@ -205,7 +205,7 @@ instance : Repr ContMarker where
 -- Property on 1:3
 -- Trace compostion ensures that all generated traces have a state on either side of each event marker
 
--- Well-Formed and Shining Trace - Definition 2.2
+-- Well-Formed and Shining Trace - Definition 2.11
 inductive varSym : Prop
   | s
 
@@ -410,7 +410,7 @@ def eqModRWith (κ : CId → CId) (τ1 τ2 : SymTrace) (concr1 : τ1.isConcrete)
       ∧ eqModRWith κ τ1' τ2' (isConcrete_cons _ _ c1) (isConcrete_cons _ _ c2) xs
   | _, _, _, _ => False
 
--- Def 3.22, except that events are equal modulo renaming instead of equal
+-- Def. 3.22 for finite traces
 def eqModR (τ1 τ2 : SymTrace) (concr1 : τ1.isConcrete) (concr2 : τ2.isConcrete)
     (xs : List LVar)
     : Prop :=
@@ -422,7 +422,7 @@ end SymTrace
 def ConcrMap.isForTr (ρ : ConcrMap) (τ : SymTrace) : Bool :=
   τ.states.all ρ.isFor
 
--- Example 2.9 (same alteration as for example 2.8)
+-- Example 2.9 (same alteration as for example 2.5)
 private abbrev τ0 : SymTrace :=
   [.event σ0 (.compREv ⟨0⟩ (.var "X")) (σ0.updateVar "y" (val (Val.b true)))]
 #eval τ0

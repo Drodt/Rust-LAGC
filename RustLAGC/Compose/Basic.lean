@@ -7,11 +7,11 @@ import RustLAGC.Wf.Basic
 /-!
   Sketch: trace composition (Sec. 3.3) and global semantics (Sec. 3.4).
 
-  Two deliberate deviations from the paper, both explained where they occur:
-  `ConcrMap.fill` (concretization keeps the domain of a state) and `SymTrace.running`.
+  One deliberate deviation from the paper, explained where it occurs: `SymTrace.running` also stops after
+  an invocation.
 
-  The rule `Step.panic` is an addition to rules (50) to (52), proposed for the paper: after a panic it drops
-  the variables of all open blocks, so that Lemma 3.23, (55), also holds for evaluations that panic.
+  The rule `Step.panic` is rule (53): after a panic it drops the variables of all open blocks, so that
+  Lemma 3.23, (56), also holds for evaluations that panic.
 -/
 
 open SymTrace
@@ -30,9 +30,9 @@ def fillVal (ρ : ConcrMap) (x : LVar) : SVal → SVal
 /--
   Replaces the symbolic values of `σ` by their values in `ρ`, without adding variables to `σ`.
 
-  Def. 2.6 (`applyOnState`) adds all of `dom(ρ)` to *every* state. For `⟨σ⟩ ↷ compREv(i, X) ↷ σ[X ↦ *]`
-  this puts `X` into the first state too, which then differs from `last(sh)`: the chop in rules (51)
-  and (52) would never be defined.
+  This is Def. 2.6. The older definition `applyOnState` adds all of `dom(ρ)` to *every* state. For
+  `⟨σ⟩ ↷ compREv(i, X) ↷ σ[X ↦ *]` this puts `X` into the first state too, which then differs from
+  `last(sh)`: the chop in rules (51) and (52) would never be defined.
 -/
 def fill (ρ : ConcrMap) (σ : SymState) : SymState :=
   ⟨σ.list.mapVal ρ.fillVal, σ.list.mapVal_preserves_noDups _ σ.noDups⟩
@@ -63,9 +63,10 @@ def SymTrace.returned? (sh : SymTrace) : Option Val :=
 /--
   The top of the stack may continue: the last event is not a return, a panic or an invocation.
 
-  The paper relies on `wf` for this, but `wf` allows further steps after `retEv` (so the code after a
-  `return` could still run, and even return again) and silent steps after `panicEv`. After `invEv`, the
-  top of the stack waits for the result `?i` of the call, and only rule (51) applies.
+  For returns and panics, these are premises of rule (50). They are needed because `wf` allows further
+  steps after `retEv` (so the code after a `return` could still run, and even return again) and silent
+  steps after `panicEv`. The paper has no premise for `invEv`: there, the top of the stack waits for the
+  result `?i` of the call, and by `wf` only rule (51) applies.
 -/
 def SymTrace.running (sh : SymTrace) : Bool :=
   match sh.events.getLast? with
@@ -136,8 +137,9 @@ inductive Step (P : RProg) : Config → Config → Prop where
     (h : Extend sh (eval σ e (Config.used ⟨sh, ⟨e⟩ :: k⟩)) sh' m)
     : Step P ⟨sh, top :: ⟨e⟩ :: k⟩ ⟨sh', m :: k⟩
   /--
-    After a panic, all open blocks are left at once: their variables are dropped, and `()` remains as the
-    only expression. Without `hk`, the rule could be applied forever, as the panic stays the last event.
+    (53): after a panic, all open blocks are left at once: their variables are dropped, and `()` remains
+    as the only expression. Without `hk`, the rule could be applied forever, as the panic stays the last
+    event.
   -/
   | panic (hl : sh.last? = some σ) (hp : sh.events.getLast? = some .panicEv)
     (hk : k ≠ [⟨.unit⟩]) (hw : wf (sh ++ [.state (σ.removeAll (openScopes k))]))

@@ -272,19 +272,19 @@ def patMatch : RPat → SymState → Val → Option SymState
     that is being returned. Rules (14) and (15) must not pick it, so that references created by different
     expressions are distinct. In `f(&x, &x)`, the first reference is not in the state when the second one
     is created.
-  - `var x`: the variable `x` has been in the state earlier in the trace. Rules (31), (34), (36) and (38)
-    must not pick it, even if rule (40) has dropped it from the state again.
+  - `var x`: the variable `x` has been in the state earlier in the trace. Rules (30), (35), (38) and (40)
+    must not pick it, even if rule (32) has dropped it from the state again.
 
   Why old variables are excluded: in `{ let r = { let x = true; &x }; let y = true; () }`, the inner block
-  drops `x`, but `r` still refers to it. If rule (38) could give `y` the old name of `x`, then `r` would
-  suddenly refer to `y`, and Lemma 3.23, (53), would be false: with any other name for `y`, the reference
+  drops `x`, but `r` still refers to it. If rule (30) could give `y` the old name of `x`, then `r` would
+  suddenly refer to `y`, and Lemma 3.23, (54), would be false: with any other name for `y`, the reference
   stays dangling.
 
   Rust simply does not allow such cases: the borrow checker rejects this program ("`x` does not live long
   enough"), and in general every use of a dangling reference. But neither the semantics nor `RProg.wf`
-  includes a borrow checker, so (53) also has to hold for these programs. Rust only accepts a dangling
+  includes a borrow checker, so (54) also has to hold for these programs. Rust only accepts a dangling
   reference that is never used again, as in `r = &z; { let x = true; r = &x; } let y = true;`. It has no
-  effect there, but it stays in the state, which (53) compares.
+  effect there, but it stays in the state, which (54) compares.
 -/
 structure Used where
   bid : BId → Bool
@@ -297,15 +297,15 @@ def Used.none : Used := ⟨fun _ => false, fun _ => false⟩
 @[simp] theorem Used.none_var (x : LVar) : Used.none.var x = false := rfl
 
 /--
-  Rule (31) for a matching arm, except that the variables of the pattern are renamed to fresh ones, as
-  (38) does for declarations. The paper keeps their names, so they could overwrite another variable:
-  in `fn f(n) { match 5 { y => n } }`, rule (34) may have renamed `n` to `y`.
+  Rule (35) for a matching arm. The variables of the pattern are renamed to fresh ones, as (30) does for
+  declarations. Otherwise, they could overwrite another variable: in `fn f(n) { match 5 { y => n } }`,
+  rule (38) may have renamed `n` to `y`.
 
   The new names must not occur in the state or be `used` (see `Used`), and must not be bound again in the
   scope of the renaming, which is the body of the arm. Declarations elsewhere do not matter: they are
   renamed to names that are not in the state when they are evaluated.
 
-  The body becomes a block with the variables of the pattern as its scope, so that rule (40) drops them.
+  The body becomes a block with the variables of the pattern as its scope, so that rule (32) drops them.
 -/
 def matchArm (σ : SymState) (vl : Val) (pat : RPat) (e : RExp) (used : Used := .none)
     : Set ContTr :=
@@ -335,9 +335,9 @@ def evalBase (σ : SymState) (e : RExp) (used : Used := .none) : Set ContTr :=
   | .not (.v (.b true)) => {(singleton σ, ⟨.v (.b false)⟩)}
   | .not (.v (.b false)) => {(singleton σ, ⟨.v (.b true)⟩)}
   | .not (.v _) => panic! "only boolean values are allowed"
-  -- (40)
+  -- (32)
   | .block [] (.v vl) xs => {([.state σ, .state (σ.removeAll xs)], ⟨.v vl⟩)}
-  -- (37, 38) combined. The declaration does not bind the variables in `xs`, so they are not renamed. In
+  -- (30). The declaration does not bind the variables in `xs`, so they are not renamed. In
   -- the paper, the renaming also covers them. This makes no difference, because their names were fresh
   | .block (.decl x (.v vl) :: s) e2 xs =>
       {(
@@ -347,11 +347,10 @@ def evalBase (σ : SymState) (e : RExp) (used : Used := .none) : Set ContTr :=
         (x' : RVar)
         (_ : x' ∉ σ.dom ∧ x' ∉ (RExp.block s e2).declVars ∧ used.var x' = false)
       }
-  -- (39)
+  -- (31)
   | .block (.expr (.v _) :: s) e2 xs => {(singleton σ, ⟨.block s e2 xs⟩)}
-  -- a jump out of the block or a panic is evaluated next: the block is removed and its variables are
-  -- dropped, as in (40). The paper keeps the block in (43) and (44), and has no such rule for `return`
-  -- and `panic!()`, so the variables would stay in the state.
+  -- (33): a jump out of the block or a panic is evaluated next: the block is removed and its variables
+  -- are dropped
   | .block s e xs =>
       let e' := (nextExp (RExp.blockHead s e) RExp.isValue).1
       if e'.leavesBlock then
@@ -394,7 +393,7 @@ def evalBase (σ : SymState) (e : RExp) (used : Used := .none) : Set ContTr :=
       {(singleton σ, ⟨.v (.b (n1 ≤ n2))⟩)}
   | .op (.v (.z _)) ROp.le (.v _) => panic! "cannot compare number and other value"
   | .op (.v _) ROp.le _ => panic! "can only compare numbers"
-  -- (30)
+  -- (34)
   | .ife (.v (.b true)) e2 _ => {(singleton σ, ⟨e2⟩)}
   | .ife (.v (.b false)) _ e3 => {(singleton σ, ⟨e3⟩)}
   | .ife (.v _) _ _ => panic! "expected boolean condition"
@@ -407,14 +406,14 @@ def evalBase (σ : SymState) (e : RExp) (used : Used := .none) : Set ContTr :=
   | .lframe lbl body (.v _) => {(singleton σ, ⟨.loop lbl body⟩)}
   | .lframe lbl body e =>
       match (nextExp e RExp.isValue).1 with
-      -- (43), generalized: the break may be anywhere in evaluation position; the hole is discarded. All
+      -- (43): the break may be anywhere in evaluation position; the hole is discarded. All
       -- blocks between the frame and the break have already been removed
       | .brk lbl' (.v vl) =>
           if lbl == lbl' then
             {(singleton σ, ⟨.v vl⟩)}
           else
             {(singleton σ, ⟨.brk lbl' (.v vl)⟩)}
-      -- (44), generalized likewise; a continue to an outer loop first leaves this frame
+      -- (44): likewise; a continue to an outer loop first leaves this frame
       | .cont lbl' =>
           if lbl == lbl' then
             {(singleton σ, ⟨.loop lbl body⟩)}
@@ -432,17 +431,17 @@ def evalBase (σ : SymState) (e : RExp) (used : Used := .none) : Set ContTr :=
         {(singleton σ, ⟨.panic⟩)}
   -- (27)
   | .enumerate (.v vl) n => {(singleton σ, ⟨.v (.arr (List.replicate n vl))⟩)}
-  -- (32)
+  -- (36)
   | .call foo es =>
       match es.mapM RExp.asValue with
       | some vs => {([.event σ (EventMarker.invEv foo i vs) σ], ⟨.get i⟩) | (i : CId)}
       | none => panic! "unreachable"
-  -- (36), with a block that drops `X` once its value has been read
+  -- (40), with a block that drops `X` once its value has been read
   | .get i =>
       {(SymTrace.compREvX σ i X, ⟨.block [] (.x X) [X]⟩) |
         (X : LVar) (_ : X ∉ σ.dom ∧ used.var X = false)
       }
-  -- (35)
+  -- (39)
   | .ret (.v vl) => {(SymTrace.retEv σ vl, ⟨.unit⟩)}
   -- (28) for tuples
   | .tplField (.v (.tuple vs)) n =>
@@ -452,7 +451,7 @@ def evalBase (σ : SymState) (e : RExp) (used : Used := .none) : Set ContTr :=
       else
         panic! "malformed expression"
   | .tplField (.v _) _ => panic! "malformed expression"
-  -- (31)
+  -- (35)
   | .mtch (.v vl) (⟨pat, e⟩ :: arms) =>
       match patMatch pat σ vl with
       | some _ => matchArm σ vl pat e used
@@ -491,7 +490,7 @@ def decompose (e : RExp) : RExp × HoleExp :=
 termination_by sizeOf e
 
 /--
-  Rule (34). As for `matchArm`, the new names must not be bound in the scope of the renaming, the body
+  Rule (38). As for `matchArm`, the new names must not be bound in the scope of the renaming, the body
   of the function. They must also differ from all parameters, which are renamed one after the other.
 
   The body becomes a block with the parameters as its scope, so that they are dropped at the end.

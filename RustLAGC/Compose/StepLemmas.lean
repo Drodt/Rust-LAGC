@@ -3,7 +3,7 @@ import RustLAGC.Eval.AlphaRules
 
 /-!
   How a trace is extended by one step: `chop` and `wf` for the last element. Used for the proof of
-  Lemma 3.23, (53).
+  Lemma 3.23, (54).
 -/
 
 open SymTrace
@@ -258,7 +258,7 @@ theorem last?_ne_nil {sh : SymTrace} {σ : SymState} (h : sh.last? = some σ)
     : sh ≠ [] := by
   rintro rfl; simp at h
 
-/-! ### Rule (36) -/
+/-! ### Rule (40) -/
 
 theorem fill_compR {ρ : ConcrMap} {σ : SymState} {i : CId} {X : LVar} {v : Val}
     (hc : σ.isConcrete) (hX : X ∉ σ.dom) (hv : ρ.find? X = some v)
@@ -270,7 +270,7 @@ theorem fill_compR {ρ : ConcrMap} {σ : SymState} {i : CId} {X : LVar} {v : Val
     List.map_nil, ConcrMap.fillElem, h1, ρ.fill_of_isConcrete σ hc, EventMarker.compREvX,
     ConcrMap.applyOnEvent, ConcrMap.applyOnEvPar, hv]
 
-/-- The new variable of rule (36) gets the value that has just been returned. -/
+/-- The new variable of rule (40) gets the value that has just been returned. -/
 theorem compR_elim {sh s : SymTrace} {ρ : ConcrMap} {σ : SymState} {i : CId} {X : LVar}
     (hl : sh.last? = some σ) (hc : σ.isConcrete) (hX : X ∉ σ.dom)
     (hρ : ρ.isForTr (SymTrace.compREvX σ i X))

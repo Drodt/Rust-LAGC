@@ -26,8 +26,8 @@ def IsLim (r : Nat → SymTrace) (t : LimTrace) : Prop := ∀ i, ∃ N, ∀ n �
 /--
   Def. 3.13 with both cases: the traces of all maximal runs, finite or infinite.
 
-  As in the paper, the trace of an infinite run can be finite: it is `⟨σ⟩` for `loop { () }`
-  (Example 3.18).
+  The trace of an infinite run is finite if its steps add no states: it is `⟨σ⟩` for a loop whose body is
+  the value `()`. If the body is the block `{ () }`, every iteration adds a state (Example 3.18).
 -/
 def TrLim (P : RProg) (e : RExp) (σ : SymState) : Set LimTrace :=
   {t |

@@ -302,7 +302,7 @@ example : tCall ∈ Tr P (.call "id" [.v (.z 3)]) σ0 := by
   · intro _ _ _ h; cases h
   · intro h; cases h
 
--- Why `fill`: with Def. 2.6 the reaction to `id(3)` cannot be joined to the invocation
+-- Why `fill`: with `applyOnTrace` the reaction to `id(3)` cannot be joined to the invocation
 example
     : chop [tInv]
         ((⟨[("X", .z 3)].toAssocList, by decide⟩ : ConcrMap).applyOnTrace

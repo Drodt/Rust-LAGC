@@ -2,7 +2,7 @@ import RustLAGC.Compose.Simulation
 
 /-!
   Similar configurations take similar steps (`Sim.step`), for all rules of the global semantics. Used
-  for the proof of Lemma 3.23, (53).
+  for the proof of Lemma 3.23, (54).
 -/
 
 open SymTrace
@@ -305,8 +305,8 @@ theorem Sim.call {P : RProg} (hP : P.wf) (h : Sim xs A B C σ σ' sh sh' k k') {
         hw hw'
     ⟩
     · exact List.forall₂_iff_zip.mpr ⟨hl.trans hl'.symm, fun h => hz _ h⟩
-    have hb : foo.exp.varsBound foo.par := List.all_eq_true.mp hP.2.2.2.1 foo hf
-    have hso : foo.exp.isSource := List.all_eq_true.mp hP.2.2.2.2 foo hf
+    have hb : foo.exp.varsBound foo.par := List.all_eq_true.mp hP.2.2.2.2.1 foo hf
+    have hso : foo.exp.isSource := List.all_eq_true.mp hP.2.2.2.2.2 foo hf
     have hz₁ : (foo.par.zip Xs).map Prod.snd = Xs := List.map_snd_zip (by omega)
     have hz₂ : (foo.par.zip Xs').map Prod.snd = Xs' := List.map_snd_zip (by omega)
     refine Alpha.renameAll_both (R := fun u v => u = v ∧ u ∈ foo.par)

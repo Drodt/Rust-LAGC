@@ -2,7 +2,7 @@ import RustLAGC.Compose.LimTrace
 import RustLAGC.Compose.StepLemmas
 
 /-!
-  The proof of the uniqueness half of Lemma 3.23, (53).
+  The proof of the uniqueness half of Lemma 3.23, (54).
 
   Two configurations are similar (`Sim`) if they are equal up to names. Similar configurations either are
   both final, or both can take a step, and then all of their steps lead to similar configurations. So

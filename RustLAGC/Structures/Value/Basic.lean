@@ -147,7 +147,7 @@ def SVal.asVal (sv : SVal) :=
 
 @[simp] def SVal.asVal! (sv : SVal) : Val := sv.asVal.get!
 
--- Def. 3.19, extended by a renaming of call identifiers
+-- Def. 3.19
 structure Renaming where
   var : LVar -> LVar
   varInv : LVar -> LVar

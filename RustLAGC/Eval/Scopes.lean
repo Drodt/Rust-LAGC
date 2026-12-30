@@ -1,7 +1,7 @@
 import RustLAGC.Eval.AlphaStep
 
 /-!
-  The scopes of the open blocks in an expression, for the proof of Lemma 3.23, (55): the state holds
+  The scopes of the open blocks in an expression, for the proof of Lemma 3.23, (56): the state holds
   exactly the variables in these scopes, apart from the ones that were there at the start.
 
   This file defines the scopes (`Live`) and relates those of an expression to those of its redex

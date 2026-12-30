@@ -2,7 +2,7 @@ import RustLAGC.Compose.StepLemmas
 import RustLAGC.Eval.ScopesRules
 
 /-!
-  The invariant for Lemma 3.23, (55): the state contains exactly the variables that were there at the
+  The invariant for Lemma 3.23, (56): the state contains exactly the variables that were there at the
   start and those in the scopes of the open blocks on the call stack (`Scoped`). Every step keeps it
   (`Scoped.step`).
 -/
@@ -339,8 +339,8 @@ theorem Scoped.step {P : RProg} {D₀ : List LVar} {c d : Config} (hP : P.wf)
       obtain ⟨vs, hinv, hlv, rfl⟩ := invR_elim hl (last_isConcrete hw hl) hX hn hρ hs hw'
       have hev : (sh.base ++ [.event σ₀ (.invREv foo.iden i (vs.map .val)) (σ₀.insertAll Xs vs)]
           : SymTrace).events.getLast? = some (.invREv foo.iden i (vs.map .val)) := by simp
-      have hb : foo.exp.varsBound foo.par := List.all_eq_true.mp hP.2.2.2.1 foo hf
-      have hso : foo.exp.isSource := List.all_eq_true.mp hP.2.2.2.2 foo hf
+      have hb : foo.exp.varsBound foo.par := List.all_eq_true.mp hP.2.2.2.2.1 foo hf
+      have hso : foo.exp.isSource := List.all_eq_true.mp hP.2.2.2.2.2 foo hf
       have hz : (foo.par.zip Xs).map Prod.snd = Xs := List.map_snd_zip (by omega)
       have hbody : Plain (Xs ++ D₀) (foo.exp.renameAll (foo.par.zip Xs)) := by
         obtain ⟨e₀, hs, h⟩ := Plain.of_source hb hso

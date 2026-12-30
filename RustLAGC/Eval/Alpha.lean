@@ -3,7 +3,7 @@ import RustLAGC.Structures.State.Lemmas
 import Mathlib.Data.List.Forall2
 
 /-!
-  Relations "equal up to names" on values, expressions and states, for the proof of Lemma 3.23, (53).
+  Relations "equal up to names" on values, expressions and states, for the proof of Lemma 3.23, (54).
 
   Instead of a renaming, they use relations `A`, `B` and `C` between the variables, borrow identifiers
   and call identifiers of the two sides. These relate the names chosen so far, and grow whenever a rule

@@ -121,9 +121,9 @@ instance : BEq SymState where
     σ1.dom.all (λ x => x ∈ σ2.dom) ∧ σ2.dom.all (λ x => x ∈ σ1.dom) ∧ σ2.extends σ1
 
 /--
-  Def. 3.20, except that the values of the variables `xs` are also compared modulo the renaming.
+  Def. 3.20. The values of the variables `xs` are also compared modulo the renaming.
 
-  The paper requires equal values for `xs`. This is too strict for references: after `r = &x`, the
+  Equal values for `xs` would be too strict for references: after `r = &x`, the
   borrow identifier in the value of `r` is arbitrary, and after `r = &y` for a local variable `y`, so is
   the name of the place. The variables `xs` themselves are not renamed.
 -/

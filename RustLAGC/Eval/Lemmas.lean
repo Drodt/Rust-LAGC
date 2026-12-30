@@ -170,7 +170,7 @@ theorem mem_eval_iff {used : Used} (σ : SymState) (e : RExp) (τ : SymTrace) (e
   · rintro ⟨e₀, hmem, rfl⟩
     exact ⟨(τ, ⟨e₀⟩), hmem, rfl, rfl⟩
 
-/-- Rule (43), generalized: a break in evaluation position leaves the innermost loop frame around it. -/
+/-- Rule (43): a break in evaluation position leaves the innermost loop frame around it. -/
 theorem eval_lframe_brk {used : Used} (σ : SymState) (lbl lbl' : Label)
     (body e : RExp) (vl : Val) (h : (nextExp e RExp.isValue).1 = .brk lbl' (.v vl))
     : eval σ (.lframe lbl body e) used
@@ -182,7 +182,7 @@ theorem eval_lframe_brk {used : Used} (σ : SymState) (lbl lbl' : Label)
   rw [eval_of_nextExp_self σ _ id (by rw [nextExp]; simp only [hv, h]; simp)]
   cases e <;> simp at hv <;> simp only [evalBase, h] <;> simp
 
-/-- Rule (44), generalized: a continue restarts its own loop and leaves the frames of all others. -/
+/-- Rule (44): a continue restarts its own loop and leaves the frames of all others. -/
 theorem eval_lframe_cont {used : Used} (σ : SymState) (lbl lbl' : Label)
     (body e : RExp) (h : (nextExp e RExp.isValue).1 = .cont lbl')
     : eval σ (.lframe lbl body e) used

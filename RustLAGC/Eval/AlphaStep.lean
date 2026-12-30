@@ -2,7 +2,7 @@ import RustLAGC.Eval.Alpha
 
 /-!
   Related expressions take related steps: `eval_sim` lifts a comparison of all rules of `evalBase` to
-  `eval`. Used for the proof of Lemma 3.23, (53).
+  `eval`. Used for the proof of Lemma 3.23, (54).
 -/
 
 -- Some proofs handle several constructors at once, and not all of them need every tactic.
@@ -326,7 +326,7 @@ def SValRel (A : LVar → LVar → Prop) (B : BId → BId → Prop) : SVal → S
 
 /--
   Two states are equal up to names. `A` relates all variables of both. It also relates the variables that
-  rule (40) has dropped, since references can still mention them; they are in neither of the states.
+  rule (32) has dropped, since references can still mention them; they are in neither of the states.
 -/
 structure StRel (A : LVar → LVar → Prop) (B : BId → BId → Prop) (σ σ' : SymState)
     : Prop where
@@ -471,7 +471,7 @@ theorem SymState.find?_removeAll (σ : SymState) (xs : List LVar) (x : LVar)
     rw [key s]
     exact and_iff_left ‹_›
 
-/-- Rule (40): the relation of the names stays, since references can still mention the variables. -/
+/-- Rule (32): the relation of the names stays, since references can still mention the variables. -/
 theorem StRel.removeAll (h : StRel A B σ σ') (hA : Inj A) {xs xs'}
     (hx : List.Forall₂ A xs xs')
     : StRel A B (σ.removeAll xs) (σ'.removeAll xs') := by

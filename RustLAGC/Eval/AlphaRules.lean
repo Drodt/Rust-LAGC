@@ -3,7 +3,7 @@ import RustLAGC.Eval.AlphaStep
 /-!
   Every rule of `eval` has related results on related expressions and states, for all choices of fresh
   names (`eval_rel`), and a result on one side has a counterpart on the other side. Used for the proof
-  of Lemma 3.23, (53).
+  of Lemma 3.23, (54).
 -/
 
 /-- Two expressions are equal up to names. -/
@@ -14,7 +14,7 @@ abbrev ERel (A : LVar → LVar → Prop) (B : BId → BId → Prop) (C : CId →
 
 /--
   Two results of `eval` for the states `σ` and `σ'` are related. There is one case for each kind of
-  step; the relation of the names is extended by the fresh names that the step picks. Rule (40) keeps the
+  step; the relation of the names is extended by the fresh names that the step picks. Rule (32) keeps the
   relation, because the result can still refer to the dropped variables.
 -/
 inductive ResRel (A : LVar → LVar → Prop) (B : BId → BId → Prop) (C : CId → CId → Prop)

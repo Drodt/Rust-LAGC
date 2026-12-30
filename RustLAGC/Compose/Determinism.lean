@@ -4,17 +4,17 @@ import RustLAGC.Compose.SimStep
 /-!
   Lemma 3.23: the determinism of the semantics.
 
-  - (53) is `Tr_unique`. Its proof is a simulation: two configurations that are equal up to names
+  - (54) is `Tr_unique`. Its proof is a simulation: two configurations that are equal up to names
     (`Sim`) take steps to configurations that are equal up to names (`Sim.step`).
-  - (54) is `Tr_finite_or_infinite`. As in the paper it is a consequence of (53), which it takes as a
+  - (55) is `Tr_finite_or_infinite`. As in the paper it is a consequence of (54), which it takes as a
     hypothesis.
-  - (55) is `Tr_dom_eq`, for runs that end with a single value. Its proof is an invariant: the state holds
+  - (56) is `Tr_dom_eq`, for runs that end with a single value. Its proof is an invariant: the state holds
     exactly the initial variables and those in the scopes of the open blocks (`Scoped`). Runs that end
     with a panic are included, since rule `Step.panic` replaces the call stack by `()`; see
     `Tr_dom_eq_panic`.
 
-  The section `Counterexamples` proves that (53) and (55) need their hypotheses on `e` and `σ`, and that
-  (55) does not hold for all maximal traces.
+  The section `Counterexamples` proves that (54) and (56) need their hypotheses on `e` and `σ`, and that
+  (56) does not hold for all maximal traces.
 -/
 
 open SymTrace
@@ -22,18 +22,18 @@ open SymTrace
 /-! ### Lemma 3.23 -/
 
 /--
-  Lemma 3.23, (53).
+  Lemma 3.23, (54).
 
   `P.wf` ensures that all variables in the functions of `P` are bound, and that they contain no
   reference values. As `e` is an arbitrary expression and not a part of `P`, it has to satisfy both as
   well, with its variables bound in `σ`: see `not_Tr_unique_free` and `not_Tr_unique_ref`. For a whole
   program `P.wf` is enough, see `RProg.Tr_unique`. A dangling reference in `σ` would refer to the name
-  that rule (38) may pick, see `not_Tr_unique_dangling`.
+  that rule (30) may pick, see `not_Tr_unique_dangling`.
 
   Rules (14) and (15) must not pick a borrow identifier that occurs in the expression or on the call
   stack. Otherwise, the two references in `f(&x, &x)` could get the same identifier or different ones.
 
-  Rules (31), (34), (36) and (38) must not pick the name of a variable that rule (40) has dropped.
+  Rules (30), (35), (38) and (40) must not pick the name of a variable that rule (32) has dropped.
   Otherwise, a dangling reference could refer to the new variable. Rust does not allow this, but
   `P.wf` does not exclude dangling references; see `Used`.
 -/
@@ -84,15 +84,15 @@ theorem Tr_unique (P : RProg) (e : RExp) (σ : SymState) (hP : P.wf)
     rw [only t1 h1, only t2 h2]
     exact .refl _ _
 
-/-- (53) for the traces `Tr(P)` of a well-formed program. -/
+/-- (54) for the traces `Tr(P)` of a well-formed program. -/
 theorem RProg.Tr_unique (P : RProg) (hP : P.wf)
     : TrUnique P (.call P.main.iden []) SymState.empty :=
   _root_.Tr_unique P _ _ hP (by simp [RExp.varsBound]) (by simp [RExp.isSource]) (by simp)
 
 /--
-  Lemma 3.23, (54), as a consequence of (53).
+  Lemma 3.23, (55), as a consequence of (54).
 
-  As (53) is a hypothesis, this also applies to a trace set that is known to be unique for another reason
+  As (54) is a hypothesis, this also applies to a trace set that is known to be unique for another reason
   than the assumptions of `Tr_unique`.
 -/
 theorem Tr_finite_or_infinite {P : RProg} {e : RExp} {σ : SymState} (h : TrUnique P e σ)
@@ -103,14 +103,14 @@ theorem Tr_finite_or_infinite {P : RProg} {e : RExp} {σ : SymState} (h : TrUniq
   · exact .inr fun t ht hf' => hf ⟨t, ht, hf'⟩
 
 /--
-  Lemma 3.23, (55): if the evaluation ends with a single value, the last state has the same variables as
+  Lemma 3.23, (56): if the evaluation ends with a single value, the last state has the same variables as
   the first one.
 
   The hypotheses are those of `Tr_unique`, except for `σ.refsBound`, which is not needed. Free variables
   could be added by an assignment, see `not_Tr_dom_eq_free`, and `e.isSource` excludes blocks that already
   have a scope at the start, see `not_Tr_dom_eq_scope`.
 
-  The paper states (55) for all traces. But the evaluation can also get stuck, for example at `!()`, see
+  The paper states (56) for all traces. But the evaluation can also get stuck, for example at `!()`, see
   `not_Tr_dom_eq_stuck`. A panic does not get stuck, see `Tr_dom_eq_panic`.
 -/
 theorem Tr_dom_eq (P : RProg) (e : RExp) (σ : SymState) (hP : P.wf)
@@ -139,7 +139,7 @@ theorem final_panic {P : RProg} {c : Config} {σ : SymState} (hw : wf c.sh)
   exact hf _ (.panic hl hp hk
     (wf_state_iff.mpr ⟨hw, SymState.removeAll_isConcrete _ (last_isConcrete hw hl)⟩))
 
-/-- (55) for all traces that end with a panic, no matter where it occurs. -/
+/-- (56) for all traces that end with a panic, no matter where it occurs. -/
 theorem Tr_dom_eq_panic (P : RProg) (e : RExp) (σ : SymState) (hP : P.wf)
     (he : e.varsBound σ.dom) (hs : e.isSource) {sh : SymTrace} (h : sh ∈ Tr P e σ)
     (hp : sh.events.getLast? = some .panicEv)
@@ -158,7 +158,7 @@ theorem Tr_dom_eq_panic (P : RProg) (e : RExp) (σ : SymState) (hP : P.wf)
   obtain rfl : k = [⟨.unit⟩] := final_panic hw hl hp hf
   exact Tr_dom_eq P e σ hP he hs h
 
-/-- (55) for a well-formed program: if it ends with a value, all variables have been dropped. -/
+/-- (56) for a well-formed program: if it ends with a value, all variables have been dropped. -/
 theorem RProg.Tr_dom_eq (P : RProg) (hP : P.wf) {sh : SymTrace} {v : Val}
     (h : Steps P (.init SymState.empty (.call P.main.iden [])) ⟨sh, [⟨.v v⟩]⟩)
     : ∃ σ', sh.last? = some σ' ∧ σ'.dom = [] := by
@@ -173,7 +173,7 @@ theorem RProg.Tr_dom_eq (P : RProg) (hP : P.wf) {sh : SymTrace} {v : Val}
 /-!
   ### Counterexamples
 
-  Each of the hypotheses of `Tr_unique` on `e` and `σ` is necessary: (53) is false if any one of them is
+  Each of the hypotheses of `Tr_unique` on `e` and `σ` is necessary: (54) is false if any one of them is
   dropped. The same holds for the hypotheses of `Tr_dom_eq` on `e`, and for its restriction to runs that
   end with a single value.
 -/
@@ -191,7 +191,7 @@ private theorem mem_eval_self {σ : SymState} {e : RExp} {used : Used} {c : Cont
 private abbrev u1 := σ0.insert "a" tt
 private abbrev P0 : RProg := .prog [] (.func "main" [] .unit)
 
-/-! #### (53) without `e.varsBound σ.dom` -/
+/-! #### (54) without `e.varsBound σ.dom` -/
 
 /-- `{ let x = true; return y }` -/
 private abbrev eFree : RExp := .block [.decl "x" (.v (.b true))] (.ret (.x "y"))
@@ -222,8 +222,8 @@ private theorem free_mem (X : LVar) (b : Bool)
     | panic _ h => cases h
 
 /--
-  (53) is false for `{ let x = true; return y }` in the empty state: `y` is neither in the state nor
-  declared, so rule (38) can rename `x` to `y`. So `Tr_unique` needs `e.varsBound σ.dom`.
+  (54) is false for `{ let x = true; return y }` in the empty state: `y` is neither in the state nor
+  declared, so rule (30) can rename `x` to `y`. So `Tr_unique` needs `e.varsBound σ.dom`.
 -/
 theorem not_Tr_unique_free
     : ¬ ∀ (P : RProg) (e : RExp) (σ : SymState),
@@ -238,7 +238,7 @@ theorem not_Tr_unique_free
       obtain ⟨r, _, _, _, h⟩ := h.1
       simp at h
 
-/-! #### (53) without `σ.refsBound` -/
+/-! #### (54) without `σ.refsBound` -/
 
 private abbrev d0 := σ0.insert "r" (.val (.refS (.pV "a") ⟨"0"⟩))
 
@@ -285,8 +285,8 @@ private theorem dang_ne (xs : List LVar)
   exact absurd h2 (by decide)
 
 /--
-  (53) is false for `{ let x = true; () }` if the state contains a reference to a variable `a` that is
-  not in the state: rule (38) can rename `x` to `a`, and the reference then refers to `x`. So `Tr_unique`
+  (54) is false for `{ let x = true; () }` if the state contains a reference to a variable `a` that is
+  not in the state: rule (30) can rename `x` to `a`, and the reference then refers to `x`. So `Tr_unique`
   needs `σ.refsBound`.
 -/
 theorem not_Tr_unique_dangling
@@ -301,7 +301,7 @@ theorem not_Tr_unique_dangling
   | some h =>
       exact dang_ne _ h
 
-/-! #### (53) without `e.isSource` -/
+/-! #### (54) without `e.isSource` -/
 
 private abbrev s0 := σ0.insert "r" (.val (.tuple []))
 
@@ -343,7 +343,7 @@ private theorem lit_mem (X : LVar) (hX : X = "a" ∨ X = "c")
   · intro h; cases h
 
 /--
-  (53) is false for `{ let x = true; r = RefS(a, 0) }`, although all variables are bound: rule (38) can
+  (54) is false for `{ let x = true; r = RefS(a, 0) }`, although all variables are bound: rule (30) can
   rename `x` to `a`, and the reference then refers to `x`. So `Tr_unique` needs `e.isSource`.
 -/
 theorem not_Tr_unique_ref
@@ -357,10 +357,10 @@ theorem not_Tr_unique_ref
   cases h with
   | some h => exact dang_ne _ h
 
-/-! #### (55) without `e.varsBound σ.dom` -/
+/-! #### (56) without `e.varsBound σ.dom` -/
 
 /--
-  (55) is false for `x = true` in the empty state: the assignment adds the unbound variable `x`. So
+  (56) is false for `x = true` in the empty state: the assignment adds the unbound variable `x`. So
   `Tr_dom_eq` needs `e.varsBound σ.dom`.
 -/
 theorem not_Tr_dom_eq_free
@@ -379,11 +379,11 @@ theorem not_Tr_dom_eq_free
   cases hl
   exact absurd ((hd "x").mpr (by decide)) (by decide)
 
-/-! #### (55) without `e.isSource` -/
+/-! #### (56) without `e.isSource` -/
 
 /--
-  (55) is false for the block `{ () }` if its scope already contains the variable `a` of the state: rule
-  (40) drops `a`. So `Tr_dom_eq` needs `e.isSource`.
+  (56) is false for the block `{ () }` if its scope already contains the variable `a` of the state: rule
+  (32) drops `a`. So `Tr_dom_eq` needs `e.isSource`.
 -/
 theorem not_Tr_dom_eq_scope
     : ¬ ∀ (P : RProg) (e : RExp) (σ : SymState) (sh : SymTrace) (v : Val),
@@ -400,10 +400,10 @@ theorem not_Tr_dom_eq_scope
   cases hl
   exact absurd ((hd "a").mp (by decide)) (by decide)
 
-/-! #### (55) for traces that end without a value -/
+/-! #### (56) for traces that end without a value -/
 
 /--
-  (55) is false for `{ let x = true; !() }`: no rule applies to `!()`, so the evaluation is stuck with `x`
+  (56) is false for `{ let x = true; !() }`: no rule applies to `!()`, so the evaluation is stuck with `x`
   in the state. So `Tr_dom_eq` needs the restriction to runs that end with a single value. A type system
   has to exclude such expressions.
 -/
