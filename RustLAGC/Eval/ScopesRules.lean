@@ -20,7 +20,7 @@ theorem Plain.withScope {D xs : List LVar} {s : List RStmt} {e : RExp}
 theorem Live.leaves {p D a Y} (h : Live p D (.e a) Y) (hp : Stop p)
     (ha : (_root_.nextExp a p).1.leavesBlock)
     : Y = [] ∧ ∀ q D', Live q D' (.e (_root_.nextExp a p).1) [] := by
-  have h1 : Split _ _ _ _ _ := h.nextExp hp
+  have h1 : Split _ _ _ _ _ _ := h.nextExp hp
   obtain ⟨D1, Y1, Y2, h1, rfl, -, h2, -⟩ := h1
   rw [h2 ha]
   have h1 := h1 RExp.isValue

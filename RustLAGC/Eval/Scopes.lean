@@ -34,7 +34,8 @@ def Plain (D : List LVar) (e : RExp) : Prop :=
   `Live p D e Y`: `e` occurs during the evaluation with the variables `D` in scope, and `Y` are the scopes
   of its open blocks, from the outside to the inside. A block is open if evaluation has started in it, so
   only the part of `e` that is evaluated next has open blocks. `p` is the condition at which `nextExp`
-  stops.
+  stops. If a list or an index has an open block, then the expressions before it have already been
+  evaluated and normalized.
 -/
 inductive Live : (RExp → Bool) → List LVar → Syn → List (List LVar) → Prop where
   | v : Live p D (.e (.v v)) []
@@ -60,7 +61,7 @@ inductive Live : (RExp → Bool) → List LVar → Syn → List (List LVar) → 
     (h : Y2 = [] ∨ a.isValue)
     : Live p D (.e (.op a o b)) (Y1 ++ Y2)
   | index (h1 : Live p D (.e a) Y1) (h2 : Live RExp.isValue D (.e b) Y2)
-    (h : Y2 = [] ∨ p a)
+    (h : Y2 = [] ∨ p a ∧ a.normalize = a)
     : Live p D (.e (.index a b)) (Y1 ++ Y2)
   | assign (h1 : Live RExp.isAssignVal D (.e a) Y1) (h2 : Live RExp.isValue D (.e b) Y2)
     (h : Y1 = [] ∨ b.isValue)
@@ -76,7 +77,8 @@ inductive Live : (RExp → Bool) → List LVar → Syn → List (List LVar) → 
     (h2 : Plain (x :: (xs ++ D)) (.block s e))
     : Live p D (.e (.block (.decl x a :: s) e xs)) (addScope xs Y)
   | nil : Live p D (.es []) []
-  | cons (h1 : Live p D (.e a) Y1) (h2 : Live p D (.es as) Y2) (h : Y2 = [] ∨ p a)
+  | cons (h1 : Live p D (.e a) Y1) (h2 : Live p D (.es as) Y2)
+    (h : Y2 = [] ∨ p a ∧ a.normalize = a)
     : Live p D (.es (a :: as)) (Y1 ++ Y2)
 
 /-! ### Expressions that have not been evaluated yet -/
@@ -274,48 +276,83 @@ theorem Live.any_stop {p D s Y} (h : Live p D s Y) (hY : Y = []) (q) : Live q D 
   is replaced.
 -/
 def Split (p : RExp → Bool) (D : List LVar) (Y : List (List LVar)) (r : RExp)
-    (H : HoleExp)
+    (H : HoleExp) (N : Prop)
     : Prop :=
   ∃ D' Y1 Y2,
     (∀ q, Live q D' (.e r) Y2)
     ∧ Y = Y1 ++ Y2
     ∧ (∀ x ∈ D', x ∈ D ∨ ∃ g ∈ Y1, x ∈ g)
     ∧ (r.leavesBlock → Y1 = [])
-    ∧ ∀ m Z, (∀ q, Live q D' (.e m) Z) → Live p D (.e (H m)) (Y1 ++ Z)
+    ∧ (N → ∀ m Z, (∀ q, Live q D' (.e m) Z) → Live p D (.e (H m)) (Y1 ++ Z))
 
-theorem Split.self {p D e Y} (h : ∀ q, Live q D (.e e) Y) : Split p D Y e id :=
-  ⟨D, [], Y, h, rfl, fun _ h => .inl h, fun _ => rfl, fun _ _ h => h p⟩
+theorem Split.self {p D e Y N} (h : ∀ q, Live q D (.e e) Y) : Split p D Y e id N :=
+  ⟨D, [], Y, h, rfl, fun _ h => .inl h, fun _ => rfl, fun _ _ _ h => h p⟩
 
-theorem Split.sub {p p' D Y r H} {f : HoleExp} (h : Split p' D Y r H)
-    (hf : ∀ m Z, Live p' D (.e m) Z → Live p D (.e (f m)) Z)
-    : Split p D Y r (f ∘ H) := by
+theorem Split.sub {p p' D Y r H} {f : HoleExp} {N N' : Prop} (h : Split p' D Y r H N')
+    (hN : N → N') (hf : N → ∀ m Z, Live p' D (.e m) Z → Live p D (.e (f m)) Z)
+    : Split p D Y r (f ∘ H) N := by
   obtain ⟨D', Y1, Y2, h1, h2, h3, h4, h5⟩ := h
-  exact ⟨D', Y1, Y2, h1, h2, h3, h4, fun m Z hm => hf _ _ (h5 m Z hm)⟩
+  exact ⟨D', Y1, Y2, h1, h2, h3, h4, fun hn m Z hm => hf hn _ _ (h5 (hN hn) m Z hm)⟩
 
-theorem Split.scope {p p' D Y r H} {xs : List LVar} {f : HoleExp}
-    (h : Split p' (xs ++ D) Y r H) (hr : ¬ r.leavesBlock)
+theorem Split.scope {p p' D Y r H} {xs : List LVar} {f : HoleExp} {N N' : Prop}
+    (h : Split p' (xs ++ D) Y r H N') (hN : N → N') (hr : ¬ r.leavesBlock)
     (hf : ∀ m Z, Live p' (xs ++ D) (.e m) Z → Live p D (.e (f m)) (addScope xs Z))
-    : Split p D (addScope xs Y) r (f ∘ H) := by
+    : Split p D (addScope xs Y) r (f ∘ H) N := by
   obtain ⟨D', Y1, Y2, h1, rfl, h3, h4, h5⟩ := h
   refine ⟨D', addScope xs Y1, Y2, h1, addScope_append .., fun x hx => ?_, fun h => absurd h hr,
-    fun m Z hm => ?_⟩
+    fun hn m Z hm => ?_⟩
   · rw [mem_addScope]
     rcases h3 x hx with h | h
     · rcases List.mem_append.mp h with h | h
       · exact .inr (.inl h)
       · exact .inl h
     · exact .inr (.inr h)
-  · rw [← addScope_append]; exact hf _ _ (h5 m Z hm)
+  · rw [← addScope_append]; exact hf _ _ (h5 (hN hn) m Z hm)
 
-/-- `nextExp` splits an expression at its open blocks. -/
+/-! ### Normalized expressions -/
+
+/-- The parts of a normalized expression are normalized. -/
+theorem normalized_tuple {es : List RExp} (h : (RExp.tuple es).normalize = .tuple es)
+    : es.map RExp.normalize = es := by
+  rw [RExp.normalize] at h
+  simp only [List.attach_map_val (f := RExp.normalize)] at h
+  split at h
+  · cases h
+  · injection h
+
+theorem normalized_arr {es : List RExp} (h : (RExp.arr es).normalize = .arr es)
+    : es.map RExp.normalize = es := by
+  rw [RExp.normalize] at h
+  simp only [List.attach_map_val (f := RExp.normalize)] at h
+  split at h
+  · cases h
+  · injection h
+
+theorem normalized_call {f : String} {es : List RExp}
+    (h : (RExp.call f es).normalize = .call f es)
+    : es.map RExp.normalize = es := by
+  rw [RExp.normalize] at h
+  simpa only [List.attach_map_val (f := RExp.normalize), RExp.call.injEq, true_and] using h
+
+/-- Proves that a part of a normalized expression is normalized. -/
+macro "normalized" : tactic =>
+  `(tactic| (intro h; simp [RExp.normalize, RStmt.normalize] at h; simp [h]))
+
+/--
+  `nextExp` splits an expression at its open blocks. The redex can be replaced if the expression is
+  normalized.
+-/
 theorem Live.nextExp {p D s Y} (h : Live p D s Y) (hp : Stop p)
     : match (generalizing := false) s with
-      | .e e => Split p D Y (_root_.nextExp e p).1 (_root_.nextExp e p).2
+      | .e e =>
+          Split p D Y (_root_.nextExp e p).1 (_root_.nextExp e p).2 (e.normalize = e)
       | .es l =>
           ∀ pre a post,
             splitExprList l p = (pre, some a, post)
-            → Split p D Y (_root_.nextExp a p).1 (_root_.nextExp a p).2
-              ∧ ∀ m Z, Live p D (.e m) Z → Live p D (.es (pre ++ [m] ++ post)) Z
+            → Split p D Y (_root_.nextExp a p).1 (_root_.nextExp a p).2 (a.normalize = a)
+              ∧ (l.map RExp.normalize = l → a.normalize = a)
+              ∧ (l.map RExp.normalize = l
+                  → ∀ m Z, Live p D (.e m) Z → Live p D (.es (pre ++ [m] ++ post)) Z)
       | .arms _ => True := by
   induction h with
   | v => simp only; rw [nextExp.eq_def]; exact .self fun _ => .v
@@ -330,43 +367,43 @@ theorem Live.nextExp {p D s Y} (h : Live p D s Y) (hp : Stop p)
       rw [_root_.nextExp]
       split
       · exact .self fun _ => .not h
-      · exact (ih .value).sub fun _ _ hm => .not hm
+      · exact (ih .value).sub (by normalized) fun _ _ _ hm => .not hm
   | ret h ih =>
       simp only
       rw [_root_.nextExp]
       split
       · exact .self fun _ => .ret h
-      · exact (ih .value).sub fun _ _ hm => .ret hm
+      · exact (ih .value).sub (by normalized) fun _ _ _ hm => .ret hm
   | brk h ih =>
       simp only
       rw [_root_.nextExp]
       split
       · exact .self fun _ => .brk h
-      · exact (ih .value).sub fun _ _ hm => .brk hm
+      · exact (ih .value).sub (by normalized) fun _ _ _ hm => .brk hm
   | enumerate h ih =>
       simp only
       rw [_root_.nextExp]
       split
       · exact .self fun _ => .enumerate h
-      · exact (ih .value).sub fun _ _ hm => .enumerate hm
+      · exact (ih .value).sub (by normalized) fun _ _ _ hm => .enumerate hm
   | tplField h ih =>
       simp only
       rw [_root_.nextExp]
       split
       · exact .self fun _ => .tplField h
-      · exact (ih .value).sub fun _ _ hm => .tplField hm
+      · exact (ih .value).sub (by normalized) fun _ _ _ hm => .tplField hm
   | refS h ih =>
       simp only
       rw [_root_.nextExp]
       split
       · exact .self fun _ => .refS h
-      · exact (ih .place).sub fun _ _ hm => .refS hm
+      · exact (ih .place).sub (by normalized) fun _ _ _ hm => .refS hm
   | refM h ih =>
       simp only
       rw [_root_.nextExp]
       split
       · exact .self fun _ => .refM h
-      · exact (ih .place).sub fun _ _ hm => .refM hm
+      · exact (ih .place).sub (by normalized) fun _ _ _ hm => .refM hm
   | lframe h1 h2 ih =>
       simp only
       rw [_root_.nextExp]
@@ -375,19 +412,19 @@ theorem Live.nextExp {p D s Y} (h : Live p D s Y) (hp : Stop p)
       dsimp only
       split
       · exact .self fun _ => .lframe h1 h2
-      · exact (ih .value).sub fun _ _ hm => .lframe h1 hm
+      · exact (ih .value).sub (by normalized) fun _ _ _ hm => .lframe h1 hm
   | ife h1 h2 h3 ih =>
       simp only
       rw [_root_.nextExp]
       split
       · exact .self fun _ => .ife h1 h2 h3
-      · exact (ih .value).sub fun _ _ hm => .ife hm h2 h3
+      · exact (ih .value).sub (by normalized) fun _ _ _ hm => .ife hm h2 h3
   | mtch h1 h2 ih =>
       simp only
       rw [_root_.nextExp]
       split
       · exact .self fun _ => .mtch h1 h2
-      · exact (ih .value).sub fun _ _ hm => .mtch hm h2
+      · exact (ih .value).sub (by normalized) fun _ _ _ hm => .mtch hm h2
   | block h ih =>
       simp only
       rw [_root_.nextExp]
@@ -396,7 +433,7 @@ theorem Live.nextExp {p D s Y} (h : Live p D s Y) (hp : Stop p)
       dsimp only
       split
       · exact .self fun _ => .block h
-      · exact (ih .value).scope ‹_› fun _ _ hm => .block hm
+      · exact (ih .value).scope (by normalized) ‹_› fun _ _ hm => .block hm
   | expr h h2 ih =>
       simp only
       rw [_root_.nextExp]
@@ -405,7 +442,7 @@ theorem Live.nextExp {p D s Y} (h : Live p D s Y) (hp : Stop p)
       dsimp only
       split
       · exact .self fun _ => .expr h h2
-      · exact (ih .value).scope (f := fun x => .block (.expr x :: _) _ _) ‹_› fun _ _ hm => .expr hm h2
+      · exact (ih .value).scope (f := fun x => .block (.expr x :: _) _ _) (by normalized) ‹_› fun _ _ hm => .expr hm h2
   | decl h h2 ih =>
       simp only
       rw [_root_.nextExp]
@@ -414,7 +451,7 @@ theorem Live.nextExp {p D s Y} (h : Live p D s Y) (hp : Stop p)
       dsimp only
       split
       · exact .self fun _ => .decl h h2
-      · exact (ih .value).scope (f := fun x => .block (.decl _ x :: _) _ _) ‹_› fun _ _ hm => .decl hm h2
+      · exact (ih .value).scope (f := fun x => .block (.decl _ x :: _) _ _) (by normalized) ‹_› fun _ _ hm => .decl hm h2
   | @op _ _ _ b _ _ o h1 h2 h ih1 ih2 =>
       simp only
       rw [_root_.nextExp]
@@ -423,12 +460,12 @@ theorem Live.nextExp {p D s Y} (h : Live p D s Y) (hp : Stop p)
       split
       · obtain rfl := h.resolve_right ‹_›
         rw [List.append_nil]
-        exact (ih1 .value).sub (f := fun x => .op x o b) fun _ Z hm => by
+        exact (ih1 .value).sub (f := fun x => .op x o b) (by normalized) fun _ _ Z hm => by
           simpa using Live.op hm h2 (.inl rfl)
       · rename_i hv
         have hv := Decidable.not_not.mp hv
         obtain ⟨rfl, _⟩ := h1.of_isValue (q := RExp.isValue) hv
-        exact (ih2 .value).sub fun _ _ hm => .op h1 hm (.inr hv)
+        exact (ih2 .value).sub (by normalized) fun _ _ _ hm => .op h1 hm (.inr hv)
   | @index p _ _ _ _ _ h1 h2 h ih1 ih2 =>
       simp only
       rw [_root_.nextExp]
@@ -439,13 +476,16 @@ theorem Live.nextExp {p D s Y} (h : Live p D s Y) (hp : Stop p)
         obtain ⟨rfl, _⟩ := h2.of_isValue (q := p) hv.2
         exact .self fun q => .index (h3 q) h2 (.inl rfl)
       split
-      · obtain rfl := h.resolve_right ‹_›
+      · obtain rfl := h.resolve_right fun h => ‹¬ _› h.1
         rw [List.append_nil]
-        exact (ih1 hp).sub fun _ Z hm => by simpa using Live.index hm h2 (.inl rfl)
+        refine (ih1 hp).sub (f := (.index · _)) ?_ fun _ _ Z hm => ?_
+        · normalized
+        · simpa using Live.index hm h2 (.inl rfl)
       · rename_i hv
         have hv := Decidable.not_not.mp hv
         obtain ⟨rfl, _⟩ := h1.of_stop hp hv (r := p)
-        exact (ih2 .value).sub fun _ _ hm => .index h1 hm (.inr hv)
+        exact (ih2 .value).sub (by normalized) fun hn _ _ hm => .index h1 hm (.inr ⟨hv, by
+          simp [RExp.normalize] at hn; exact hn.1⟩)
   | @assign _ _ _ _ _ _ h1 h2 h ih1 ih2 =>
       simp only
       rw [_root_.nextExp]
@@ -454,11 +494,11 @@ theorem Live.nextExp {p D s Y} (h : Live p D s Y) (hp : Stop p)
       split
       · obtain rfl := h.resolve_right ‹_›
         rw [List.append_nil]
-        exact (ih2 .value).sub fun _ Z hm => by simpa using Live.assign h1 hm (.inl rfl)
+        exact (ih2 .value).sub (by normalized) fun _ _ Z hm => by simpa using Live.assign h1 hm (.inl rfl)
       · rename_i hv
         have hv := Decidable.not_not.mp hv
         obtain ⟨rfl, _⟩ := h2.of_isValue (q := RExp.isValue) hv
-        exact (ih1 .assign).sub fun _ _ hm => .assign hm h2 (.inr hv)
+        exact (ih1 .assign).sub (by normalized) fun _ _ _ hm => .assign hm h2 (.inr hv)
   | @arr p _ es _ h ih =>
       simp only
       by_cases hl : es.all p
@@ -467,8 +507,9 @@ theorem Live.nextExp {p D s Y} (h : Live p D s Y) (hp : Stop p)
         exact .self fun q => .arr (h' q)
       · obtain ⟨pre, a, post, hs⟩ := splitExprList_some hl
         rw [nextExp_arr_split _ _ _ _ _ hs]
-        obtain ⟨h1, h2⟩ := ih hp _ _ _ hs
-        exact h1.sub (f := fun x => .arr (pre ++ [x] ++ post)) fun _ _ hm => .arr (h2 _ _ hm)
+        obtain ⟨h1, h2, h3⟩ := ih hp _ _ _ hs
+        exact h1.sub (f := fun x => .arr (pre ++ [x] ++ post)) (fun h => h2 (normalized_arr h))
+          fun h _ _ hm => .arr (h3 (normalized_arr h) _ _ hm)
   | @tuple p _ es _ h ih =>
       simp only
       by_cases hl : es.all p
@@ -477,8 +518,9 @@ theorem Live.nextExp {p D s Y} (h : Live p D s Y) (hp : Stop p)
         exact .self fun q => .tuple (h' q)
       · obtain ⟨pre, a, post, hs⟩ := splitExprList_some hl
         rw [nextExp_tuple_split _ _ _ _ _ hs]
-        obtain ⟨h1, h2⟩ := ih hp _ _ _ hs
-        exact h1.sub (f := fun x => .tuple (pre ++ [x] ++ post)) fun _ _ hm => .tuple (h2 _ _ hm)
+        obtain ⟨h1, h2, h3⟩ := ih hp _ _ _ hs
+        exact h1.sub (f := fun x => .tuple (pre ++ [x] ++ post)) (fun h => h2 (normalized_tuple h))
+          fun h _ _ hm => .tuple (h3 (normalized_tuple h) _ _ hm)
   | @call _ es _ _ f h ih =>
       simp only
       by_cases hl : es.all RExp.isValue
@@ -486,8 +528,9 @@ theorem Live.nextExp {p D s Y} (h : Live p D s Y) (hp : Stop p)
         exact .self fun q => .call h
       · obtain ⟨pre, a, post, hs⟩ := splitExprList_some hl
         rw [nextExp_call_split _ _ _ _ _ _ hs]
-        obtain ⟨h1, h2⟩ := ih .value _ _ _ hs
-        exact h1.sub (f := fun x => .call f (pre ++ [x] ++ post)) fun _ _ hm => .call (h2 _ _ hm)
+        obtain ⟨h1, h2, h3⟩ := ih .value _ _ _ hs
+        exact h1.sub (f := fun x => .call f (pre ++ [x] ++ post)) (fun h => h2 (normalized_call h))
+          fun h _ _ hm => .call (h3 (normalized_call h) _ _ hm)
   | @cons p _ a _ _ _ h1 h2 h ih1 ih2 =>
       intro pre b post hs
       rw [splitExprList] at hs
@@ -499,13 +542,15 @@ theorem Live.nextExp {p D s Y} (h : Live p D s Y) (hp : Stop p)
         simp only [Prod.mk.injEq] at hs
         obtain ⟨rfl, rfl, rfl⟩ := hs
         obtain ⟨rfl, _⟩ := h1.of_stop hp ha (r := p)
-        obtain ⟨h3, h4⟩ := ih2 hp _ _ _ hs'
-        exact ⟨h3, fun m Z hm => .cons h1 (h4 m Z hm) (.inr ha)⟩
+        obtain ⟨h3, h4, h5⟩ := ih2 hp _ _ _ hs'
+        simp only [List.map_cons, List.cons.injEq]
+        exact ⟨h3, fun h => h4 h.2, fun h m Z hm => .cons h1 (h5 h.2 m Z hm) (.inr ⟨ha, h.1⟩)⟩
       · rename_i ha
         cases hs
-        obtain rfl := h.resolve_right ha
+        obtain rfl := h.resolve_right fun h => ha h.1
         rw [List.append_nil]
-        exact ⟨ih1 hp, fun m Z hm => by simpa using Live.cons hm h2 (.inl rfl)⟩
+        simp only [List.map_cons, List.cons.injEq]
+        exact ⟨ih1 hp, fun h => h.1, fun _ m Z hm => by simpa using Live.cons hm h2 (.inl rfl)⟩
 
 /-! ### Redexes -/
 
@@ -631,6 +676,34 @@ theorem decompose_cases (e : RExp)
   · rw [decompose_step r _ _ rfl hr, decompose_of_self h3]
     exact .inr ⟨r, he, _, rfl, rfl, rfl, h2, h4⟩
 
+/-- The expression that `nextExp` finds in a normalized expression is normalized. -/
+theorem nextExp_normalized (e : RExp) (p : RExp → Bool) (h : e.normalize = e)
+    : (nextExp e p).1.normalize = (nextExp e p).1 := by
+  fun_induction nextExp e p with
+  | case33 _ _ hall _ _ hs' | case36 _ _ hall _ _ hs' | case44 _ _ _ hall _ _ hs' =>
+    obtain ⟨_, _, _, h'⟩ := splitExprList_some hall
+    simp [h'] at hs'
+  | case32 =>
+    rename_i ih
+    simp only [‹nextExp _ _ = (_, _)›] at ih
+    exact ih (map_normalize_eq_self (normalized_tuple h) _ ‹_ ∈ _›)
+  | case35 =>
+    rename_i ih
+    simp only [‹nextExp _ _ = (_, _)›] at ih
+    exact ih (map_normalize_eq_self (normalized_arr h) _ ‹_ ∈ _›)
+  | case43 =>
+    rename_i ih
+    simp only [‹nextExp _ _ = (_, _)›] at ih
+    exact ih (map_normalize_eq_self (normalized_call h) _ ‹_ ∈ _›)
+  | _ =>
+    first
+    | exact h
+    | (rename_i ih
+       simp only [‹nextExp _ _ = (_, _)›] at ih
+       refine ih ?_
+       simp [RExp.normalize, RStmt.normalize] at h
+       simp [h])
+
 /-- `Live.nextExp` for the redex `r`. No rule applies to an inert `r` other than (5). -/
 theorem Live.decompose {D : List LVar} {e : RExp} {Y} (h : Live RExp.isValue D (.e e) Y)
     : ∃ D' Y1 Y2,
@@ -638,23 +711,24 @@ theorem Live.decompose {D : List LVar} {e : RExp} {Y} (h : Live RExp.isValue D (
         ∧ Y = Y1 ++ Y2
         ∧ (∀ x ∈ D', x ∈ D ∨ ∃ g ∈ Y1, x ∈ g)
         ∧ ((_root_.decompose e).1.leavesBlock → Y1 = [])
-        ∧ ∀ m Z,
-            (∀ q, Live q D' (.e m) Z)
-            → (Inert (_root_.decompose e).1 → Z = [])
-            → Live RExp.isValue D (.e ((_root_.decompose e).2 m)) (Y1 ++ Z) := by
-  have h1 : Split _ _ _ _ _ := h.nextExp .value
+        ∧ (e.normalize = e
+            → ∀ m Z,
+                (∀ q, Live q D' (.e m) Z)
+                → (Inert (_root_.decompose e).1 → Z = [])
+                → Live RExp.isValue D (.e ((_root_.decompose e).2 m)) (Y1 ++ Z)) := by
+  have h1 : Split _ _ _ _ _ _ := h.nextExp .value
   rcases decompose_cases e with hd | ⟨r, H, H', hn, hn', hd, hi, hr⟩
   · rw [hd]
     obtain ⟨D1, Y1, Y2, h1, h2, h3, h4, h5⟩ := h1
-    exact ⟨D1, Y1, Y2, h1, h2, h3, h4, fun m Z hm _ => h5 m Z hm⟩
+    exact ⟨D1, Y1, Y2, h1, h2, h3, h4, fun hn m Z hm _ => h5 hn m Z hm⟩
   rw [hn] at h1
   obtain ⟨D1, Y1, Y2, h1, rfl, hD, -, hr1⟩ := h1
-  have h2 : Split _ _ _ _ _ := (h1 RExp.isValue).nextExp .value
+  have h2 : Split _ _ _ _ _ _ := (h1 RExp.isValue).nextExp .value
   rw [hn'] at h2
   obtain rfl := hr _ _ _ (h1 RExp.isValue)
   obtain ⟨D2, Z1, Z2, h2, hz, hD', -, hr2⟩ := h2
   obtain ⟨rfl, rfl⟩ := List.append_eq_nil_iff.mp hz.symm
-  refine ⟨D2, Y1, [], h2, rfl, fun x hx => ?_, fun h => ?_, fun m Z hm hZ => ?_⟩
+  refine ⟨D2, Y1, [], h2, rfl, fun x hx => ?_, fun h => ?_, fun hn m Z hm hZ => ?_⟩
   · rcases hD' x hx with h | ⟨g, hg, h⟩
     · exact hD x h
     · cases hg
@@ -663,7 +737,10 @@ theorem Live.decompose {D : List LVar} {e : RExp} {Y} (h : Live RExp.isValue D (
     cases q <;> simp [Inert, RExp.leavesBlock] at hi h
   · obtain rfl := hZ hi
     rw [hd]
-    exact hr1 _ _ fun q => (hr2 m [] hm).any_stop rfl q
+    have hnr : r.normalize = r := by
+      have := nextExp_normalized e RExp.isValue hn
+      rwa [‹_root_.nextExp e RExp.isValue = _›] at this
+    exact hr1 hn _ _ fun q => (hr2 hnr m [] hm).any_stop rfl q
 
 /-! ### Waiting for the result of a call -/
 

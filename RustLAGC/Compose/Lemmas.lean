@@ -106,12 +106,19 @@ theorem ConcrMap.empty_isFor {σ : SymState} (h : σ.isConcrete)
   have hb : (σ.find? x == some SVal.sym) = false := by simpa only [beq_eq_false_iff_ne] using this
   rw [hb]; rfl
 
+theorem RExp.normalize_v (v : Val) : (RExp.v v).normalize = .v v := by simp
+
+/-- Normalization can be ignored for expressions that are already normalized. -/
+theorem mem_eval_normalize {σ : SymState} {e : RExp} {used : Used} {c : ContTr}
+    (hn : e.normalize = e) (h : c ∈ eval σ e used)
+    : c ∈ eval σ e.normalize used := by rwa [hn]
+
 /-! ### Derived rules, one per kind of local step (Heidler's "δ-system") -/
 
 /-- Steps that neither change the state nor emit an event: variables, operators, `if`, loops, ... -/
 theorem Step.silent {P : RProg} {sh : SymTrace} {σ : SymState} {e : RExp} {m : ContMarker}
     {k} (hw : _root_.wf sh) (hl : sh.last? = some σ) (hr : sh.running)
-    (h : (singleton σ, m) ∈ _root_.eval σ e (Config.used ⟨sh, ⟨e⟩ :: k⟩))
+    (h : (singleton σ, m) ∈ _root_.eval σ e.normalize (Config.used ⟨sh, ⟨e⟩ :: k⟩))
     : Step P ⟨sh, ⟨e⟩ :: k⟩ ⟨sh, m :: k⟩ := by
   have hc := last_isConcrete hw hl
   refine .eval hl hr ⟨_, .empty, h, ?_, ?_, hw⟩
@@ -122,7 +129,9 @@ theorem Step.silent {P : RProg} {sh : SymTrace} {σ : SymState} {e : RExp} {m : 
 /-- Steps that change the state: assignments, declarations, matches. -/
 theorem Step.update {P : RProg} {sh : SymTrace} {σ σ' : SymState} {e : RExp}
     {m : ContMarker} {k} (hw : _root_.wf sh) (hl : sh.last? = some σ) (hr : sh.running)
-    (h : ([.state σ, .state σ'], m) ∈ _root_.eval σ e (Config.used ⟨sh, ⟨e⟩ :: k⟩))
+    (h
+      : ([.state σ, .state σ'], m)
+        ∈ _root_.eval σ e.normalize (Config.used ⟨sh, ⟨e⟩ :: k⟩))
     (hw' : _root_.wf (sh ++ [.state σ']))
     : Step P ⟨sh, ⟨e⟩ :: k⟩ ⟨sh ++ [.state σ'], m :: k⟩ := by
   have hc := last_isConcrete hw hl
@@ -131,6 +140,11 @@ theorem Step.update {P : RProg} {sh : SymTrace} {σ σ' : SymState} {e : RExp}
   · simpa [-ConcrMap.isFor] using And.intro (ConcrMap.empty_isFor hc) (ConcrMap.empty_isFor hc')
   · simpa [ConcrMap.fillTrace, ConcrMap.fillElem, ConcrMap.fill_of_isConcrete _ _ hc,
       ConcrMap.fill_of_isConcrete _ _ hc'] using chop_states hl
+
+/-- For the examples: removes `RExp.normalize` from an expression that is already normalized. -/
+macro "normalized_eval" : tactic =>
+  `(tactic|
+    refine mem_eval_normalize (by simp [RExp.normalize, RStmt.normalize, RExp.unit]) ?_)
 
 /-- After a return, rule (52) is the only one that can apply on top of the caller. -/
 theorem not_running_of_returned {sh : SymTrace} {v : Val} (h : sh.returned? = some v)
@@ -183,20 +197,29 @@ theorem Extend.invoked {sh sh' : SymTrace} {σ : SymState} {foo : RFunc} {used :
 
 /--
   A single value is final, unless a call is still pending. After a panic, only `()` is final: see
-  `Step.panic`.
+  `Step.panic`. The call stack is not normalized, so the value can also be a tuple or an array expression
+  such as `[1, 2]`.
 -/
-theorem final_value {P : RProg} {sh : SymTrace} {v : Val}
+theorem final_of_normalize {P : RProg} {sh : SymTrace} {e : RExp} {v : Val}
+    (he : e.normalize = .v v)
     (h : ∀ f i vs, (SymTrace.events sh).getLast? ≠ some (.invEv f i vs))
-    (hp : (SymTrace.events sh).getLast? = some .panicEv → v = .tuple [])
-    : Final P ⟨sh, [⟨.v v⟩]⟩ := by
+    (hp : (SymTrace.events sh).getLast? = some .panicEv → e = .unit)
+    : Final P ⟨sh, [⟨e⟩]⟩ := by
   intro d hs
   cases hs with
   | eval _ _ h' =>
       obtain ⟨_, _, hm, _⟩ := h'
-      rw [eval_of_nextExp_self _ _ id (by simp [nextExp])] at hm
+      rw [he, eval_of_nextExp_self _ _ id (by simp [nextExp])] at hm
       exact hm
   | call _ _ h' => obtain ⟨f, i, vs, h'⟩ := h'.invoked; exact h f i vs h'
-  | panic _ hp' hk => exact hk (by rw [hp hp']; rfl)
+  | panic _ hp' hk => exact hk (by rw [hp hp'])
+
+/-- `final_of_normalize` for an expression that is a value. -/
+theorem final_value {P : RProg} {sh : SymTrace} {v : Val}
+    (h : ∀ f i vs, (SymTrace.events sh).getLast? ≠ some (.invEv f i vs))
+    (hp : (SymTrace.events sh).getLast? = some .panicEv → v = .tuple [])
+    : Final P ⟨sh, [⟨.v v⟩]⟩ :=
+  final_of_normalize (RExp.normalize_v v) h fun h' => by rw [hp h']; rfl
 
 section Examples
 
@@ -226,8 +249,41 @@ private theorem notB
     .silent (by decide) rfl (by decide) ?_,
     rfl
   ⟩
-  · rw [eval_eq_nextExp _ _ (by simp)]; simp [nextExp, evalBase]
-  · rw [eval_eq_nextExp _ _ (by simp)]; simp [nextExp, evalBase]
+  · normalized_eval
+    rw [eval_eq_nextExp _ _ (by simp)]; simp [nextExp, evalBase]
+  · normalized_eval
+    rw [eval_eq_nextExp _ _ (by simp)]; simp [nextExp, evalBase]
+
+-- Why `normalize`: after `b` has been read, the tuple expression `(ff, 1)` becomes a value, so that its
+-- first element can be read
+private theorem tupleB
+    : StepN P 2
+        (.init (σ0.insert "b" (.val (.b false)))
+          (.tplField (.tuple [.x "b", .v (.z 1)]) 0))
+        ⟨singleton (σ0.insert "b" (.val (.b false))), [⟨.v (.b false)⟩]⟩ := by
+  refine ⟨
+    ⟨_, [⟨.tplField (.tuple [.v (.b false), .v (.z 1)]) 0⟩]⟩,
+    .silent (by decide) rfl (by decide) ?_,
+    _,
+    .silent (by decide) rfl (by decide) ?_,
+    rfl
+  ⟩
+  · have h : (RExp.tplField (.tuple [.x "b", .v (.z 1)]) 0).normalize
+        = .tplField (.tuple [.x "b", .v (.z 1)]) 0 := by simp [RExp.normalize, RExp.asValue]
+    rw [h, eval_eq_nextExp _ _ (by simp)]
+    simp [nextExp, splitExprList, evalBase]
+  · have h : (RExp.tplField (.tuple [.v (.b false), .v (.z 1)]) 0).normalize
+        = .tplField (.v (.tuple [.b false, .z 1])) 0 := by simp [RExp.normalize, RExp.asValue]
+    rw [h, eval_eq_nextExp _ _ (by simp)]
+    simp [nextExp, evalBase]
+
+-- The array expression `[1, 2]` is final, as it is a value after normalization
+example : Final P ⟨singleton σ0, [⟨.arr [.v (.z 1), .v (.z 2)]⟩]⟩ :=
+  final_of_normalize
+    (v := .arr [.z 1, .z 2])
+    (by simp [RExp.normalize, RExp.asValue])
+    (by intro _ _ _ h; cases h)
+    (by intro h; cases h)
 
 -- Rules (50) to (52) together: `id(3)` evaluates to `3` in nine steps. The parameter and the variable for
 -- the result are dropped again
@@ -280,14 +336,22 @@ private theorem callId
     .update (σ := σ2) (σ' := σ0) (hw 5 (by omega)) rfl rfl ?_ (by decide),
     rfl
   ⟩
-  · rw [eval_eq_nextExp _ _ (by simp)]; simp [nextExp, evalBase]
-  · rw [eval_eq_nextExp _ _ (by simp [e, RExp.unit])]; simp [e, nextExp, evalBase]
-  · rw [eval_eq_nextExp _ _ (by simp [e, RExp.unit])]; simp [e, nextExp, evalBase]
-  · rw [eval_eq_nextExp _ _ (by simp)]; simp [nextExp, evalBase]
-  · rw [eval_eq_nextExp _ _ (by simp)]; simp [nextExp, evalBase]
-  · rw [eval_eq_nextExp _ _ (by simp)]; simp [nextExp, evalBase]; decide
-  · rw [eval_eq_nextExp _ _ (by simp)]; simp [nextExp, evalBase]
-  · rw [eval_eq_nextExp _ _ (by simp)]; simp [nextExp, evalBase]
+  · normalized_eval
+    rw [eval_eq_nextExp _ _ (by simp)]; simp [nextExp, evalBase]
+  · refine mem_eval_normalize (by simp [e, RExp.normalize, RStmt.normalize, RExp.unit]) ?_
+    rw [eval_eq_nextExp _ _ (by simp [e, RExp.unit])]; simp [e, nextExp, evalBase]
+  · refine mem_eval_normalize (by simp [e, RExp.normalize, RStmt.normalize, RExp.unit]) ?_
+    rw [eval_eq_nextExp _ _ (by simp [e, RExp.unit])]; simp [e, nextExp, evalBase]
+  · normalized_eval
+    rw [eval_eq_nextExp _ _ (by simp)]; simp [nextExp, evalBase]
+  · normalized_eval
+    rw [eval_eq_nextExp _ _ (by simp)]; simp [nextExp, evalBase]
+  · normalized_eval
+    rw [eval_eq_nextExp _ _ (by simp)]; simp [nextExp, evalBase]; decide
+  · normalized_eval
+    rw [eval_eq_nextExp _ _ (by simp)]; simp [nextExp, evalBase]
+  · normalized_eval
+    rw [eval_eq_nextExp _ _ (by simp)]; simp [nextExp, evalBase]
 
 -- The two results above are therefore elements of `Tr`
 example

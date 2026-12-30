@@ -1,4 +1,5 @@
 import RustLAGC.Compose.Simulation
+import RustLAGC.Eval.Normalize
 
 /-!
   Similar configurations take similar steps (`Sim.step`), for all rules of the global semantics. Used
@@ -119,19 +120,23 @@ theorem Sim.fresh_bid (h : Sim xs A B C σ σ' sh sh' k k')
 /-- Rules (50) and (52): the evaluation of the top of the stack. -/
 theorem Sim.eval {e e' : RExp} (h : Sim xs A B C σ σ' sh sh' (⟨e⟩ :: k) (⟨e'⟩ :: k'))
     (hmode : EvalMode sh) {s : SymTrace} {m : ContMarker}
-    (hx : Extend sh (_root_.eval σ e (Config.used ⟨sh, ⟨e⟩ :: k⟩)) s m)
-    : (∃ s' m', Extend sh' (_root_.eval σ' e' (Config.used ⟨sh', ⟨e'⟩ :: k'⟩)) s' m')
+    (hx : Extend sh (_root_.eval σ e.normalize (Config.used ⟨sh, ⟨e⟩ :: k⟩)) s m)
+    : (∃ s' m',
+        Extend sh' (_root_.eval σ' e'.normalize (Config.used ⟨sh', ⟨e'⟩ :: k'⟩)) s' m')
       ∧ ∀ s' m',
-          Extend sh' (_root_.eval σ' e' (Config.used ⟨sh', ⟨e'⟩ :: k'⟩)) s' m'
+          Extend sh' (_root_.eval σ' e'.normalize (Config.used ⟨sh', ⟨e'⟩ :: k'⟩)) s' m'
           → ∃ A' B' C' τ τ', Sim xs A' B' C' τ τ' s s' (m :: k) (m' :: k') := by
   obtain ⟨t, ρ, ht, hρ, hs, hw⟩ := hx
   have hstack := h.stack
   rw [List.forall₂_cons] at hstack
   have hr := eval_rel (used := Config.used ⟨sh, ⟨e⟩ :: k⟩)
     (used' := Config.used ⟨sh', ⟨e'⟩ :: k'⟩) h.injA h.injB h.state h.vars
-    (SymTrace.containsVar_finite sh') hstack.1 h.symm.fresh_bid
-    (fun b hb => by simp [Config.used, Config.containsBId, hb])
-    (fun b hb => by simp [Config.used, Config.containsBId, hb])
+    (SymTrace.containsVar_finite sh') (Alpha.normalize (ValRel.listClosed A B) hstack.1)
+    h.symm.fresh_bid
+    (fun b hb => by
+      rw [RExp.normalize_containsBId] at hb; simp [Config.used, Config.containsBId, hb])
+    (fun b hb => by
+      rw [RExp.normalize_containsBId] at hb; simp [Config.used, Config.containsBId, hb])
     _ ht
   constructor
   · obtain ⟨i₀, hi₀⟩ := exists_fresh_cid sh'.events

@@ -124,9 +124,13 @@ def openScopes (k : List ContMarker) : List LVar := k.flatMap (·.expr.openScope
 /-! #### All rules -/
 
 inductive Step (P : RProg) : Config → Config → Prop where
-  /-- (50): evaluate the top of the stack. -/
+  /--
+    (50): evaluate the top of the stack. In the paper, a tuple or an array of values is a value itself. So
+    `e` is normalized first; otherwise `[1, 2]` would be stuck once all its elements are values. The same
+    holds for rule (52).
+  -/
   | eval (hl : sh.last? = some σ) (hr : sh.running)
-    (h : Extend sh (eval σ e (Config.used ⟨sh, ⟨e⟩ :: k⟩)) sh' m)
+    (h : Extend sh (eval σ e.normalize (Config.used ⟨sh, ⟨e⟩ :: k⟩)) sh' m)
     : Step P ⟨sh, ⟨e⟩ :: k⟩ ⟨sh', m :: k⟩
   /-- (51): start a function. `wf` makes sure that it has just been invoked. -/
   | call (hl : sh.last? = some σ) (hf : foo ∈ P.main :: P.foo)
@@ -134,7 +138,7 @@ inductive Step (P : RProg) : Config → Config → Prop where
     : Step P ⟨sh, k⟩ ⟨sh', m :: k⟩
   /-- (52): the top has returned; drop it and let its caller read the value. -/
   | ret (hl : sh.last? = some σ) (hr : sh.returned? = some v)
-    (h : Extend sh (eval σ e (Config.used ⟨sh, ⟨e⟩ :: k⟩)) sh' m)
+    (h : Extend sh (eval σ e.normalize (Config.used ⟨sh, ⟨e⟩ :: k⟩)) sh' m)
     : Step P ⟨sh, top :: ⟨e⟩ :: k⟩ ⟨sh', m :: k⟩
   /--
     (53): after a panic, all open blocks are left at once: their variables are dropped, and `()` remains

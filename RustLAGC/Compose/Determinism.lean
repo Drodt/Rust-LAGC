@@ -104,7 +104,8 @@ theorem Tr_finite_or_infinite {P : RProg} {e : RExp} {σ : SymState} (h : TrUniq
 
 /--
   Lemma 3.23, (56): if the evaluation ends with a single value, the last state has the same variables as
-  the first one.
+  the first one. The call stack is not normalized, so the last expression `e'` can also be a tuple or an
+  array of values. For a value, `RExp.normalize_v` proves `hv`.
 
   The hypotheses are those of `Tr_unique`, except for `σ.refsBound`, which is not needed. Free variables
   could be added by an assignment, see `not_Tr_dom_eq_free`, and `e.isSource` excludes blocks that already
@@ -114,8 +115,8 @@ theorem Tr_finite_or_infinite {P : RProg} {e : RExp} {σ : SymState} (h : TrUniq
   `not_Tr_dom_eq_stuck`. A panic does not get stuck, see `Tr_dom_eq_panic`.
 -/
 theorem Tr_dom_eq (P : RProg) (e : RExp) (σ : SymState) (hP : P.wf)
-    (he : e.varsBound σ.dom) (hs : e.isSource) {sh : SymTrace} {v : Val}
-    (h : Steps P (.init σ e) ⟨sh, [⟨.v v⟩]⟩)
+    (he : e.varsBound σ.dom) (hs : e.isSource) {sh : SymTrace} {e' : RExp} {v : Val}
+    (h : Steps P (.init σ e) ⟨sh, [⟨e'⟩]⟩) (hv : e'.normalize = .v v)
     : ∃ σ', sh.last? = some σ' ∧ ∀ x, x ∈ σ.dom ↔ x ∈ σ'.dom := by
   by_cases hc : σ.isConcrete
   · have key : ∀ d, Steps P (.init σ e) d → Scoped σ.dom d :=
@@ -123,7 +124,7 @@ theorem Tr_dom_eq (P : RProg) (e : RExp) (σ : SymState) (hP : P.wf)
         induction h with
         | refl => exact .init hc he hs
         | tail _ h ih => exact ih.step hP h
-    obtain ⟨σ', hl, hd⟩ := (key _ h).dom_eq
+    obtain ⟨σ', hl, hd⟩ := (key _ h).dom_eq hv
     exact ⟨σ', hl, fun x => (hd x).symm⟩
   · -- no step is possible
     rcases h.cases_head with h | ⟨_, h, _⟩
@@ -156,14 +157,15 @@ theorem Tr_dom_eq_panic (P : RProg) (e : RExp) (σ : SymState) (hP : P.wf)
       | tail _ h ih => exact ih.step hP h
   obtain ⟨_, _, hw, hl, _⟩ := hk _ h
   obtain rfl : k = [⟨.unit⟩] := final_panic hw hl hp hf
-  exact Tr_dom_eq P e σ hP he hs h
+  exact Tr_dom_eq P e σ hP he hs h (RExp.normalize_v _)
 
 /-- (56) for a well-formed program: if it ends with a value, all variables have been dropped. -/
-theorem RProg.Tr_dom_eq (P : RProg) (hP : P.wf) {sh : SymTrace} {v : Val}
-    (h : Steps P (.init SymState.empty (.call P.main.iden [])) ⟨sh, [⟨.v v⟩]⟩)
+theorem RProg.Tr_dom_eq (P : RProg) (hP : P.wf) {sh : SymTrace} {e : RExp} {v : Val}
+    (h : Steps P (.init SymState.empty (.call P.main.iden [])) ⟨sh, [⟨e⟩]⟩)
+    (hv : e.normalize = .v v)
     : ∃ σ', sh.last? = some σ' ∧ σ'.dom = [] := by
   obtain ⟨σ', hl, hd⟩ :=
-    _root_.Tr_dom_eq P _ _ hP (by simp [RExp.varsBound]) (by simp [RExp.isSource]) h
+    _root_.Tr_dom_eq P _ _ hP (by simp [RExp.varsBound]) (by simp [RExp.isSource]) h hv
   exact ⟨
     σ',
     hl,
@@ -185,8 +187,9 @@ private abbrev tt : SVal := .val (.b true)
 
 private theorem mem_eval_self {σ : SymState} {e : RExp} {used : Used} {c : ContTr}
     (hn : nextExp e RExp.isValue = (e, id)) (h : c ∈ evalBase σ e used)
-    : c ∈ eval σ e used := by
-  rwa [eval_of_nextExp_self σ e id hn]
+    (hz : e.normalize = e := by simp [RExp.normalize, RStmt.normalize, RExp.unit])
+    : c ∈ eval σ e.normalize used := by
+  rwa [hz, eval_of_nextExp_self σ e id hn]
 
 private abbrev u1 := σ0.insert "a" tt
 private abbrev P0 : RProg := .prog [] (.func "main" [] .unit)
@@ -213,8 +216,8 @@ private theorem free_mem (X : LVar) (b : Bool)
     all_goals rcases h with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
     all_goals first
       | decide
-      | (rw [eval_eq_nextExp _ _ (by simp)]; simp [nextExp, evalBase]; done)
-      | (rw [eval_eq_nextExp _ _ (by simp)]; simp [nextExp, evalBase]; rfl)
+      | (normalized_eval; rw [eval_eq_nextExp _ _ (by simp)]; simp [nextExp, evalBase]; done)
+      | (normalized_eval; rw [eval_eq_nextExp _ _ (by simp)]; simp [nextExp, evalBase]; rfl)
   · intro d hd
     cases hd with
     | eval _ hr _ => cases hr
@@ -255,7 +258,8 @@ private theorem dang_mem (X : LVar) (hX : X = "a" ∨ X = "c")
       simp only [evalBase]
       exact ⟨X, ⟨by rcases hX with rfl | rfl <;> decide, by simp [RExp.declVars, RExp.unit],
           by rcases hX with rfl | rfl <;> decide⟩, by simp [RExp.rename, RExp.unit]⟩
-    · rw [eval_eq_nextExp _ _ (by simp [RExp.unit])]
+    · normalized_eval
+      rw [eval_eq_nextExp _ _ (by simp [RExp.unit])]
       rcases hX with rfl | rfl <;> simp [nextExp, evalBase, RExp.unit]
   · intro _ _ _ h; cases h
   · intro h; cases h
@@ -334,10 +338,12 @@ private theorem lit_mem (X : LVar) (hX : X = "a" ∨ X = "c")
           by rcases hX with rfl | rfl <;> decide⟩, by simp [RExp.rename]⟩
     · rcases hX with rfl | rfl <;> decide
     · rcases hX with rfl | rfl <;> decide
-    · rw [eval_eq_nextExp _ _ (by simp)]
+    · normalized_eval
+      rw [eval_eq_nextExp _ _ (by simp)]
       simp only [nextExp]
       rw [← hi]; simp [evalBase]
-    · rw [eval_eq_nextExp _ _ (by simp [RExp.unit])]
+    · normalized_eval
+      rw [eval_eq_nextExp _ _ (by simp [RExp.unit])]
       rcases hX with rfl | rfl <;> simp [nextExp, evalBase, RExp.unit]
   · intro _ _ _ h; cases h
   · intro h; cases h
@@ -374,6 +380,7 @@ theorem not_Tr_dom_eq_free
   have hs : StepN P0 1 (.init σ0 (.assign (.x "x") (.v (.b true))))
       ⟨[.state σ0, .state (σ0.insert "x" tt)], [⟨.unit⟩]⟩ := by
     refine ⟨_, .update (by decide) rfl (by decide) ?_ (by decide), rfl⟩
+    normalized_eval
     rw [eval_eq_nextExp _ _ (by simp)]; simp [nextExp, evalBase]
   obtain ⟨σ', hl, hd⟩ := h _ _ _ _ _ hP (by simp [RExp.isSource]) (stepN_steps hs)
   cases hl
@@ -395,6 +402,7 @@ theorem not_Tr_dom_eq_scope
   have hP : P0.wf := by simp [RExp.unit, RExp.varsBound, RExp.isSource]
   have hs : StepN P0 1 (.init u1 (.block [] .unit ["a"])) ⟨[.state u1, .state σ0], [⟨.unit⟩]⟩ := by
     refine ⟨_, .update (by decide) rfl (by decide) ?_ (by decide), rfl⟩
+    normalized_eval
     rw [eval_eq_nextExp _ _ (by simp [RExp.unit])]; simp [nextExp, evalBase, RExp.unit]
   obtain ⟨σ', hl, hd⟩ := h _ _ _ _ _ hP (by simp [RExp.varsBound, RExp.unit]) (stepN_steps hs)
   cases hl
@@ -429,7 +437,10 @@ theorem not_Tr_dom_eq_stuck
     cases hd with
     | eval _ _ h =>
         obtain ⟨_, _, h, _⟩ := h
-        rw [eval_eq_nextExp _ _ (by simp [RExp.unit])] at h
+        rw [
+          show (RExp.block [] (.not .unit) ["a"]).normalize = .block [] (.not .unit) ["a"] by
+            simp [RExp.normalize, RExp.unit], eval_eq_nextExp _ _ (by simp [RExp.unit])]
+          at h
         simp [nextExp, evalBase, replaceCont, RExp.unit] at h
         obtain ⟨_, h, _⟩ := h
         exact h
@@ -494,12 +505,16 @@ example
       ⟨t.take 4, [⟨.unit⟩, ⟨.block [] (.get i0) ["a"]⟩]⟩, .eval (σ := u1) rfl rfl
         ⟨[.event u1 .panicEv u1], .empty, ?_, rfl, rfl, hw 4 (by omega)⟩,
       _, hx, rfl⟩
-    · rw [eval_of_nextExp_self _ _ id (by simp [nextExp])]
+    · normalized_eval
+      rw [eval_of_nextExp_self _ _ id (by simp [nextExp])]
       simp only [evalBase]
       exact ⟨"a", ⟨by simp, by simp [RExp.declVars], by decide⟩, by simp [RExp.rename]⟩
-    · rw [eval_eq_nextExp _ _ (by simp)]; simp [nextExp, evalBase, replaceCont]
-    · rw [eval_eq_nextExp _ _ (by simp)]; simp [nextExp, evalBase]
-    · rw [eval_eq_nextExp _ _ (by simp)]; simp [nextExp, evalBase, RExp.unit]
+    · normalized_eval
+      rw [eval_eq_nextExp _ _ (by simp)]; simp [nextExp, evalBase, replaceCont]
+    · normalized_eval
+      rw [eval_eq_nextExp _ _ (by simp)]; simp [nextExp, evalBase]
+    · normalized_eval
+      rw [eval_eq_nextExp _ _ (by simp)]; simp [nextExp, evalBase, RExp.unit]
   · intro _ _ _ h; cases h
   · intro _; rfl
 

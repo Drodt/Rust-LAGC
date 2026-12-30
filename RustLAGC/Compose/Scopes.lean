@@ -1,5 +1,5 @@
 import RustLAGC.Compose.StepLemmas
-import RustLAGC.Eval.ScopesRules
+import RustLAGC.Eval.Normalize
 
 /-!
   The invariant for Lemma 3.23, (56): the state contains exactly the variables that were there at the
@@ -61,7 +61,7 @@ theorem Covers.of_dom {D₀ : List LVar} {σ σ' : SymState} {G : List (List LVa
 /-! ### Rules (50) and (52) -/
 
 /-- The expression waits for the result of a call. -/
-def Waits (m : ContMarker) : Prop := ∃ i, (decompose m.expr).1 = .get i
+def Waits (m : ContMarker) : Prop := ∃ i, (decompose m.expr.normalize).1 = .get i
 
 /-- The last event is an invocation. -/
 def SymTrace.invoked (sh : SymTrace) : Prop :=
@@ -86,7 +86,7 @@ theorem last?_event (sh : SymTrace) (σ σ' : SymState) (ev : EventMarker)
 theorem Extend.scopes {D₀ : List LVar} {sh sh' : SymTrace} {σ : SymState} {e : RExp}
     {m : ContMarker} {used : Used} {Y R : List (List LVar)} (hw : wf sh)
     (hl : sh.last? = some σ) (he : Live RExp.isValue D₀ (.e e) Y)
-    (hc : Covers D₀ σ (Y ++ R)) (h : Extend sh (eval σ e used) sh' m)
+    (hc : Covers D₀ σ (Y ++ R)) (h : Extend sh (eval σ e.normalize used) sh' m)
     : ∃ σ' Y',
         sh'.last? = some σ'
         ∧ Live RExp.isValue D₀ (.e m.expr) Y'
@@ -101,7 +101,8 @@ theorem Extend.scopes {D₀ : List LVar} {sh sh' : SymTrace} {σ : SymState} {e 
   obtain ⟨m₀, hm, rfl⟩ := hm
   have hcon := last_isConcrete hw hl
   have hf := ρ.fill_of_isConcrete σ hcon
-  obtain ⟨D', Y1, Y2, h1, rfl, hD, hlv, hplug⟩ := he.decompose
+  obtain ⟨D', Y1, Y2, h1, rfl, hD, hlv, hplug⟩ := (Live.normalize he).decompose
+  have hplug := hplug e.normalize_isNormalized'
   have hD' : ∀ x ∈ D', x ∈ σ.dom := fun x hx => by
     rw [hc.dom]
     rcases hD x hx with h | ⟨g, hg, h⟩
@@ -109,10 +110,10 @@ theorem Extend.scopes {D₀ : List LVar} {sh sh' : SymTrace} {σ : SymState} {e 
     · exact .inr ⟨g, by simp [hg], h⟩
   have hY : ∀ g ∈ Y2, ∀ x ∈ g, x ∈ σ.dom := fun g hg x hx => by
     rw [hc.dom]; exact .inr ⟨g, by simp [hg], hx⟩
-  have hin : Inert (decompose e).1 → Y2 = [] ∧ τ = .singleton σ := by
+  have hin : Inert (decompose e.normalize).1 → Y2 = [] ∧ τ = .singleton σ := by
     intro hi
     have h1 := h1 RExp.isValue
-    generalize (decompose e).1 = r at *
+    generalize (decompose e.normalize).1 = r at *
     cases r <;> try (cases hi; done)
     · cases h1; cases hm; exact ⟨rfl, rfl⟩
     · cases hm
@@ -172,7 +173,7 @@ theorem Extend.scopes {D₀ : List LVar} {sh sh' : SymTrace} {σ : SymState} {e 
         by simp,
         hplug _ _ (fun _ => .get) fun _ => rfl,
         hc,
-        .inr (.inl ⟨⟨_, _, _, hev⟩, _, decompose_get (by rw [hr]; exact id) _⟩)
+        .inr (.inl ⟨⟨_, _, _, hev⟩, _, decompose_normalize_get (by rw [hr]; exact id) _⟩)
       ⟩
   | ret hY hr h =>
       subst hY
@@ -416,11 +417,13 @@ theorem Scoped.step {P : RProg} {D₀ : List LVar} {c d : Config} (hP : P.wf)
       · rintro ⟨_, _, _, h⟩; rw [hev] at h; cases h
 
 /-- If the evaluation ends with a single value, then only the initial variables are left. -/
-theorem Scoped.dom_eq {D₀ : List LVar} {sh : SymTrace} {v : Val}
-    (h : Scoped D₀ ⟨sh, [⟨.v v⟩]⟩)
+theorem Scoped.dom_eq {D₀ : List LVar} {sh : SymTrace} {e : RExp} {v : Val}
+    (h : Scoped D₀ ⟨sh, [⟨e⟩]⟩) (he : e.normalize = .v v)
     : ∃ σ, sh.last? = some σ ∧ ∀ x, x ∈ σ.dom ↔ x ∈ D₀ := by
   obtain ⟨σ, Ys, _, hl, hk, hc, _⟩ := h
   cases hk with
   | cons h1 h2 =>
+      have h1 := Live.normalize h1
+      simp only [Syn.normalize, he] at h1
       cases h1; cases h2
       exact ⟨σ, hl, fun x => by simpa [-SymState.dom] using hc.dom x⟩
