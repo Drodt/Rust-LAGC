@@ -842,6 +842,7 @@ def RProg.wf (P : RProg) : Prop :=
   (getLabels P.getLoops).noDups
   ∧ ((P.main :: P.foo).map RFunc.iden).noDups
   ∧ P.foo.all (fun foo => foo.exp.wf)
+  ∧ P.main.exp.wf
   -- all variables are bound before use
   ∧ (P.main :: P.foo).all (fun foo => foo.exp.varsBound foo.par)
   -- no reference values and no `?i`
