@@ -580,7 +580,7 @@ theorem Step.init_isConcrete {P : RProg} {e : RExp} {σ : SymState} {d : Config}
     rintro T s m ⟨τ, ρ, _, _, hs, hw⟩
     have hw := (wf_iff.mp hw).1
     have hl : (singleton σ).getLast? = some (.state σ) := rfl
-    generalize ρ.fillTrace τ = b at hs
+    generalize ρ.applyOnTrace τ = b at hs
     unfold chop at hs
     rw [hl] at hs
     match b with

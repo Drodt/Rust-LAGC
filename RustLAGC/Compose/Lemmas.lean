@@ -28,13 +28,14 @@ theorem steps_stepN {P : RProg} {c d : Config} (h : Steps P c d)
   | refl => exact ⟨0, rfl⟩
   | head h _ ih => obtain ⟨n, ih⟩ := ih; exact ⟨n + 1, _, h, ih⟩
 
-/-- Concrete states are unchanged by `fill`. -/
-theorem ConcrMap.fill_of_isConcrete (ρ : ConcrMap) (σ : SymState) (h : σ.isConcrete)
-    : ρ.fill σ = σ := by
+/-- Concrete states are unchanged by `applyOnState`. -/
+theorem ConcrMap.applyOnState_of_isConcrete (ρ : ConcrMap) (σ : SymState)
+    (h : σ.isConcrete)
+    : ρ.applyOnState σ = σ := by
   obtain ⟨l, hl⟩ := σ
   have key
       : ∀ l : AssocList LVar SVal,
-          (∀ p ∈ l.toList, p.2 ≠ .sym) → l.mapVal ρ.fillVal = l := by
+          (∀ p ∈ l.toList, p.2 ≠ .sym) → l.mapVal ρ.applyOnSVal = l := by
     intro l
     induction l with
     | nil => intro _; rfl
@@ -45,11 +46,11 @@ theorem ConcrMap.fill_of_isConcrete (ρ : ConcrMap) (σ : SymState) (h : σ.isCo
         cases v with
         | sym => exact absurd rfl h.1
         | val v => rfl
-  have : l.mapVal ρ.fillVal = l := key l (by
+  have : l.mapVal ρ.applyOnSVal = l := key l (by
     rintro ⟨x, v⟩ hm rfl
     simp at h
     exact h _ _ hm rfl)
-  simp only [fill, this]
+  simp only [applyOnState, this]
 
 theorem SymState.beq_refl (σ : SymState) : (σ == σ) = true := by
   have : σ.extends σ := (SymState.extends_iff σ σ).mpr fun _ _ h => h
@@ -123,7 +124,8 @@ theorem Step.silent {P : RProg} {sh : SymTrace} {σ : SymState} {e : RExp} {m : 
   have hc := last_isConcrete hw hl
   refine .eval hl hr ⟨_, .empty, h, ?_, ?_, hw⟩
   · simpa [-ConcrMap.isFor] using ConcrMap.empty_isFor hc
-  · simpa [ConcrMap.fillTrace, ConcrMap.fillElem, ConcrMap.fill_of_isConcrete _ _ hc]
+  · simpa [ConcrMap.applyOnTrace, ConcrMap.applyOnTraceElem,
+      ConcrMap.applyOnState_of_isConcrete _ _ hc]
       using chop_singleton hl
 
 /-- Steps that change the state: assignments, declarations, matches. -/
@@ -138,8 +140,10 @@ theorem Step.update {P : RProg} {sh : SymTrace} {σ σ' : SymState} {e : RExp}
   have hc' : σ'.isConcrete := last_isConcrete hw' (by simp)
   refine .eval hl hr ⟨_, .empty, h, ?_, ?_, hw'⟩
   · simpa [-ConcrMap.isFor] using And.intro (ConcrMap.empty_isFor hc) (ConcrMap.empty_isFor hc')
-  · simpa [ConcrMap.fillTrace, ConcrMap.fillElem, ConcrMap.fill_of_isConcrete _ _ hc,
-      ConcrMap.fill_of_isConcrete _ _ hc'] using chop_states hl
+  · simpa [ConcrMap.applyOnTrace, ConcrMap.applyOnTraceElem,
+      ConcrMap.applyOnState_of_isConcrete _ _ hc,
+      ConcrMap.applyOnState_of_isConcrete _ _ hc']
+      using chop_states hl
 
 /-- For the examples: removes `RExp.normalize` from an expression that is already normalized. -/
 macro "normalized_eval" : tactic =>
@@ -365,14 +369,6 @@ example : tCall ∈ Tr P (.call "id" [.v (.z 3)]) σ0 := by
   refine ⟨[⟨.v (.z 3)⟩], stepN_steps callId, final_value ?_ ?_⟩
   · intro _ _ _ h; cases h
   · intro h; cases h
-
--- Why `fill`: with `applyOnTrace` the reaction to `id(3)` cannot be joined to the invocation
-example
-    : chop [tInv]
-        ((⟨[("X", .z 3)].toAssocList, by decide⟩ : ConcrMap).applyOnTrace
-          (invREvX σ0 "id" i0 ["X"]))
-      = none :=
-  rfl
 
 -- Why `running`: `wf` alone accepts a second return, and a silent step after a panic
 example : (chop [tRet] (SymTrace.retEv σ0 (.z 4))).map wf = some true := by decide

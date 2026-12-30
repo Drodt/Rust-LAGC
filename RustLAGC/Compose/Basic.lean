@@ -20,29 +20,6 @@ open SymTrace
 
 namespace ConcrMap
 
-def fillVal (ρ : ConcrMap) (x : LVar) : SVal → SVal
-  | .sym =>
-      match ρ.find? x with
-      | some v => .val v
-      | none => .sym
-  | .val v => .val v
-
-/--
-  Replaces the symbolic values of `σ` by their values in `ρ`, without adding variables to `σ`.
-
-  This is Def. 2.6. The older definition `applyOnState` adds all of `dom(ρ)` to *every* state. For
-  `⟨σ⟩ ↷ compREv(i, X) ↷ σ[X ↦ *]` this puts `X` into the first state too, which then differs from
-  `last(sh)`: the chop in rules (51) and (52) would never be defined.
--/
-def fill (ρ : ConcrMap) (σ : SymState) : SymState :=
-  ⟨σ.list.mapVal ρ.fillVal, σ.list.mapVal_preserves_noDups _ σ.noDups⟩
-
-def fillElem (ρ : ConcrMap) : _root_.TraceElem → _root_.TraceElem
-  | .state σ => .state (ρ.fill σ)
-  | .event σ ev σ' => .event (ρ.fill σ) (ρ.applyOnEvent ev) (ρ.fill σ')
-
-def fillTrace (ρ : ConcrMap) (τ : SymTrace) : SymTrace := τ.map ρ.fillElem
-
 def empty : ConcrMap := ⟨.nil, by decide⟩
 
 end ConcrMap
@@ -79,7 +56,7 @@ def SymTrace.running (sh : SymTrace) : Bool :=
 -/
 def Extend (sh : SymTrace) (T : Set ContTr) (sh' : SymTrace) (m : ContMarker) : Prop :=
   ∃ (τ : SymTrace) (ρ : ConcrMap),
-    (τ, m) ∈ T ∧ ρ.isForTr τ ∧ chop sh (ρ.fillTrace τ) = some sh' ∧ wf sh'
+    (τ, m) ∈ T ∧ ρ.isForTr τ ∧ chop sh (ρ.applyOnTrace τ) = some sh' ∧ wf sh'
 
 /--
   The borrow identifier `b` occurs in the configuration, apart from its states: in an expression on the

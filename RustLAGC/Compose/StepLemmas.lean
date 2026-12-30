@@ -38,24 +38,22 @@ theorem ConcrMap.isFor_iff (ρ : ConcrMap) (σ : SymState)
     exact (ρ.contains_iff x).mpr ((h x (σ.inSymb_inDom x hx)).mpr h1)
 
 /-- The concretization of a new symbolic variable. -/
-theorem ConcrMap.fill_insert_sym (ρ : ConcrMap) (σ : SymState) {X : LVar} {v : Val}
-    (hX : X ∉ σ.dom) (hv : ρ.find? X = some v)
-    : ρ.fill (σ.insert X .sym) = (ρ.fill σ).insert X (.val v) := by
+theorem ConcrMap.applyOnState_insert_sym (ρ : ConcrMap) (σ : SymState) {X : LVar}
+    {v : Val} (hX : X ∉ σ.dom) (hv : ρ.find? X = some v)
+    : ρ.applyOnState (σ.insert X .sym) = (ρ.applyOnState σ).insert X (.val v) := by
   have h1 : ∀ s, σ.list.insert X s = .cons X s σ.list := by
     intro s
     rw [AssocList.insert, ite_eq_right]
     simpa [AssocList.contains_eq] using hX
-  have h2 : ∀ s, (σ.list.mapVal ρ.fillVal).insert X s = .cons X s (σ.list.mapVal ρ.fillVal) := by
+  have h2 : ∀ s, (σ.list.mapVal ρ.applyOnSVal).insert X s = .cons X s (σ.list.mapVal ρ.applyOnSVal) := by
     intro s
     rw [AssocList.insert, ite_eq_right]
     rw [AssocList.contains_mapVal]
     simpa [AssocList.contains_eq] using hX
-  simp only [ConcrMap.fill, SymState.insert, h1, h2, AssocList.mapVal, ConcrMap.fillVal]
+  simp only [ConcrMap.applyOnState, SymState.insert, h1, h2, AssocList.mapVal,
+    ConcrMap.applyOnSVal]
   simp only [ConcrMap.find?] at hv ⊢
   simp only [hv]
-
-theorem ConcrMap.dom_fill (ρ : ConcrMap) (σ : SymState) : (ρ.fill σ).dom = σ.dom := by
-  simp [ConcrMap.fill]
 
 /-! ### `chop` for the last element -/
 
@@ -260,21 +258,21 @@ theorem last?_ne_nil {sh : SymTrace} {σ : SymState} (h : sh.last? = some σ)
 
 /-! ### Rule (40) -/
 
-theorem fill_compR {ρ : ConcrMap} {σ : SymState} {i : CId} {X : LVar} {v : Val}
+theorem applyOnTrace_compREvX {ρ : ConcrMap} {σ : SymState} {i : CId} {X : LVar} {v : Val}
     (hc : σ.isConcrete) (hX : X ∉ σ.dom) (hv : ρ.find? X = some v)
-    : ρ.fillTrace (SymTrace.compREvX σ i X)
+    : ρ.applyOnTrace (SymTrace.compREvX σ i X)
       = [.event σ (.compREv i (.val v)) (σ.insert X (.val v))] := by
-  have h1 := ρ.fill_insert_sym σ hX hv
-  rw [ρ.fill_of_isConcrete σ hc] at h1
-  simp only [ConcrMap.fillTrace, SymTrace.compREvX, SymState.updateVar, List.map_cons,
-    List.map_nil, ConcrMap.fillElem, h1, ρ.fill_of_isConcrete σ hc, EventMarker.compREvX,
+  have h1 := ρ.applyOnState_insert_sym σ hX hv
+  rw [ρ.applyOnState_of_isConcrete σ hc] at h1
+  simp only [ConcrMap.applyOnTrace, SymTrace.compREvX, SymState.updateVar, List.map_cons,
+    List.map_nil, ConcrMap.applyOnTraceElem, h1, ρ.applyOnState_of_isConcrete σ hc, EventMarker.compREvX,
     ConcrMap.applyOnEvent, ConcrMap.applyOnEvPar, hv]
 
 /-- The new variable of rule (40) gets the value that has just been returned. -/
 theorem compR_elim {sh s : SymTrace} {ρ : ConcrMap} {σ : SymState} {i : CId} {X : LVar}
     (hl : sh.last? = some σ) (hc : σ.isConcrete) (hX : X ∉ σ.dom)
     (hρ : ρ.isForTr (SymTrace.compREvX σ i X))
-    (hs : chop sh (ρ.fillTrace (SymTrace.compREvX σ i X)) = some s) (hw : wf s)
+    (hs : chop sh (ρ.applyOnTrace (SymTrace.compREvX σ i X)) = some s) (hw : wf s)
     : ∃ v,
         sh.returned? = some v
         ∧ s = sh.base ++ [.event σ (.compREv i (.val v)) (σ.insert X (.val v))] := by
@@ -285,7 +283,7 @@ theorem compR_elim {sh s : SymTrace} {ρ : ConcrMap} {σ : SymState} {i : CId} {
     exact hρ.2.1
   obtain ⟨v, hv⟩ := ((ρ.isFor_iff _).mp hf X (SymState.dom_insert.mpr (.inl rfl))).mpr
     (by rw [SymState.find?_insert]; simp)
-  rw [fill_compR hc hX hv, chop_event_iff hl] at hs
+  rw [applyOnTrace_compREvX hc hX hv, chop_event_iff hl] at hs
   subst hs
   have := wfEv_compR_iff.mp (wf_event_iff.mp hw).2.2.1
   rw [SymTrace.events_base] at this
@@ -301,7 +299,7 @@ theorem compR_intro {sh : SymTrace} {σ : SymState} (i : CId) {X : LVar} {v : Va
     (hr : sh.returned? = some v) (hp : .panicEv ∉ sh.events)
     : ∃ (s : SymTrace) (ρ : ConcrMap),
         ρ.isForTr (SymTrace.compREvX σ i X)
-        ∧ chop sh (ρ.fillTrace (SymTrace.compREvX σ i X)) = some s
+        ∧ chop sh (ρ.applyOnTrace (SymTrace.compREvX σ i X)) = some s
         ∧ wf s := by
   have hc := last_isConcrete hw hl
   let ρ : ConcrMap := ⟨[(X, v)].toAssocList, by simp⟩
@@ -309,7 +307,7 @@ theorem compR_intro {sh : SymTrace} {σ : SymState} (i : CId) {X : LVar} {v : Va
   have hv' : ∀ y, y ≠ X → ρ.find? y = none := by intro y hy; simp [ρ, hy.symm]
   have hd : ∀ y ∈ σ.dom, y ≠ X := fun y hy e => hX (e ▸ hy)
   have hs := (SymState.isConcrete_iff σ).mp hc
-  refine ⟨_, ρ, ?_, by rw [fill_compR hc hX hv, chop_event_iff hl], ?_⟩
+  refine ⟨_, ρ, ?_, by rw [applyOnTrace_compREvX hc hX hv, chop_event_iff hl], ?_⟩
   · simp only [ConcrMap.isForTr, SymTrace.compREvX, SymTrace.states, List.append_nil,
       List.all_cons, List.all_nil, Bool.and_true, Bool.and_eq_true, ConcrMap.isFor_iff,
       SymState.updateVar]
@@ -338,10 +336,10 @@ theorem SymState.mem_insertAll {x : LVar} (Xs : List LVar) (vs : List Val) {σ :
   | nil => exact h
   | cons p l ih => exact ih (SymState.dom_insert.mpr (.inr h))
 
-theorem ConcrMap.fill_introSymVars (ρ : ConcrMap) {Xs : List LVar} {vs : List Val}
+theorem ConcrMap.applyOnState_introSymVars (ρ : ConcrMap) {Xs : List LVar} {vs : List Val}
     (h : List.Forall₂ (fun X v => ρ.find? X = some v) Xs vs) (hn : Xs.Nodup)
     (σ : SymState) (hX : ∀ X ∈ Xs, X ∉ σ.dom)
-    : ρ.fill (σ.introSymVars Xs) = (ρ.fill σ).insertAll Xs vs := by
+    : ρ.applyOnState (σ.introSymVars Xs) = (ρ.applyOnState σ).insertAll Xs vs := by
   induction h generalizing σ with
   | nil => rfl
   | @cons X v Xs vs hv _ ih =>
@@ -350,7 +348,7 @@ theorem ConcrMap.fill_introSymVars (ρ : ConcrMap) {Xs : List LVar} {vs : List V
         rcases SymState.dom_insert.mp hd with rfl | hd
         · exact hn.1 hY
         · exact hX Y (by simp [hY]) hd)
-      rw [ρ.fill_insert_sym σ (hX X (by simp)) hv] at h1
+      rw [ρ.applyOnState_insert_sym σ (hX X (by simp)) hv] at h1
       exact h1
 
 theorem SymState.find?_introSymVars (Xs : List LVar) (σ : SymState) (y : LVar)
@@ -384,20 +382,20 @@ theorem SymState.insertAll_ok {Xs : List LVar} {vs : List Val}
             (hX X (by simp)))
           exact (SymState.extends_iff _ _).mpr fun x sv hx => h1 x sv (h2 x sv hx)
 
-theorem fill_invR {ρ : ConcrMap} {σ : SymState} {f : String} {i : CId} {Xs : List LVar}
-    {vs : List Val} (hc : σ.isConcrete) (hX : ∀ X ∈ Xs, X ∉ σ.dom) (hn : Xs.Nodup)
-    (hv : List.Forall₂ (fun X v => ρ.find? X = some v) Xs vs)
-    : ρ.fillTrace (SymTrace.invREvX σ f i Xs)
+theorem applyOnTrace_invREvX {ρ : ConcrMap} {σ : SymState} {f : String} {i : CId}
+    {Xs : List LVar} {vs : List Val} (hc : σ.isConcrete) (hX : ∀ X ∈ Xs, X ∉ σ.dom)
+    (hn : Xs.Nodup) (hv : List.Forall₂ (fun X v => ρ.find? X = some v) Xs vs)
+    : ρ.applyOnTrace (SymTrace.invREvX σ f i Xs)
       = [.event σ (.invREv f i (vs.map .val)) (σ.insertAll Xs vs)] := by
-  have h1 := ρ.fill_introSymVars hv hn σ hX
-  rw [ρ.fill_of_isConcrete σ hc] at h1
+  have h1 := ρ.applyOnState_introSymVars hv hn σ hX
+  rw [ρ.applyOnState_of_isConcrete σ hc] at h1
   have h2 : (Xs.map EvPar.var).map ρ.applyOnEvPar = vs.map .val := by
     clear * - hv
     induction hv with
     | nil => rfl
     | cons h _ ih => simp only [List.map_cons, ih, ConcrMap.applyOnEvPar, h]
-  simp only [ConcrMap.fillTrace, SymTrace.invREvX, List.map_cons, List.map_nil,
-    ConcrMap.fillElem, h1, ρ.fill_of_isConcrete σ hc, EventMarker.invREvX,
+  simp only [ConcrMap.applyOnTrace, SymTrace.invREvX, List.map_cons, List.map_nil,
+    ConcrMap.applyOnTraceElem, h1, ρ.applyOnState_of_isConcrete σ hc, EventMarker.invREvX,
     ConcrMap.applyOnEvent, h2]
 
 /-- The parameters get the values of the invocation. -/
@@ -405,7 +403,7 @@ theorem invR_elim {sh s : SymTrace} {ρ : ConcrMap} {σ : SymState} {f : String}
     {Xs : List LVar} (hl : sh.last? = some σ) (hc : σ.isConcrete)
     (hX : ∀ X ∈ Xs, X ∉ σ.dom) (hn : Xs.Nodup)
     (hρ : ρ.isForTr (SymTrace.invREvX σ f i Xs))
-    (hs : chop sh (ρ.fillTrace (SymTrace.invREvX σ f i Xs)) = some s) (hw : wf s)
+    (hs : chop sh (ρ.applyOnTrace (SymTrace.invREvX σ f i Xs)) = some s) (hw : wf s)
     : ∃ vs,
         sh.events.getLast? = some (.invEv f i vs)
         ∧ Xs.length = vs.length
@@ -431,7 +429,7 @@ theorem invR_elim {sh s : SymTrace} {ρ : ConcrMap} {σ : SymState} {f : String}
         exact .cons
           (by simp only [hv]; rfl)
           (ih fun Y hY => this Y (by simp [hY]))
-  rw [fill_invR hc hX hn hv, chop_event_iff hl] at hs
+  rw [applyOnTrace_invREvX hc hX hn hv, chop_event_iff hl] at hs
   subst hs
   have := wfEv_invR_iff.mp (wf_event_iff.mp hw).2.2.1
   rw [SymTrace.events_base] at this
@@ -443,7 +441,7 @@ theorem invR_intro {sh : SymTrace} {σ : SymState} {f : String} {i : CId} {Xs : 
     (hr : sh.events.getLast? = some (.invEv f i vs)) (hp : .panicEv ∉ sh.events)
     : ∃ (s : SymTrace) (ρ : ConcrMap),
         ρ.isForTr (SymTrace.invREvX σ f i Xs)
-        ∧ chop sh (ρ.fillTrace (SymTrace.invREvX σ f i Xs)) = some s
+        ∧ chop sh (ρ.applyOnTrace (SymTrace.invREvX σ f i Xs)) = some s
         ∧ wf s := by
   have hc := last_isConcrete hw hl
   have hz : (Xs.zip vs).map Prod.fst = Xs := List.map_fst_zip (by omega)
@@ -460,7 +458,7 @@ theorem invR_intro {sh : SymTrace} {σ : SymState} {f : String} {i : CId} {Xs : 
     conv_rhs => rw [← hz]
     simp
   have hs := (SymState.isConcrete_iff σ).mp hc
-  refine ⟨_, ρ, ?_, by rw [fill_invR hc hX hn hv, chop_event_iff hl], ?_⟩
+  refine ⟨_, ρ, ?_, by rw [applyOnTrace_invREvX hc hX hn hv, chop_event_iff hl], ?_⟩
   · simp only [ConcrMap.isForTr, SymTrace.invREvX, SymTrace.states, List.append_nil,
       List.all_cons, List.all_nil, Bool.and_true, Bool.and_eq_true, ConcrMap.isFor_iff]
     refine ⟨fun x hx => ?_, fun x hx => ?_⟩

@@ -247,34 +247,23 @@ def isFor (ρ : ConcrMap) (σ : SymState) : Bool :=
   σ.symb.all (fun X => ρ.contains X)
   /\ σ.dom.all (fun x => ρ.contains x == (σ.find? x == some SVal.sym))
 
-@[simp]
-def toState (ρ : ConcrMap) : SymState :=
-  ⟨ρ.list.mapVal (fun _ v => (SVal.val v)), ρ.list.mapVal_preserves_noDups _ ρ.noDups⟩
+/-- The concretization of a single entry of a state: the symbolic value of `x` becomes `ρ(x)`. -/
+def applyOnSVal (ρ : ConcrMap) (x : LVar) : SVal → SVal
+  | .sym =>
+      match ρ.find? x with
+      | some v => .val v
+      | none => .sym
+  | .val v => .val v
 
-theorem applyOnState_noDups (ρ : ConcrMap) (σ : SymState)
-    : (ρ.toState.toList
-        ++ (σ.toList.filter (fun (x, _) => ¬ρ.contains x))).toAssocList.noDups := by
-  have hρ := (AssocList.noDups_iff_nodup _).mp ρ.noDups
-  have hσ := (AssocList.noDups_iff_nodup _).mp σ.noDups
-  rw [AssocList.noDups_iff_nodup, List.toList_toAssocList, List.map_append,
-    List.nodup_append]
-  refine ⟨
-    by simpa [List.map_map, Function.comp_def] using hρ,
-    (List.filter_sublist.map _).nodup hσ,
-    ?_
-  ⟩
-  simp [AssocList.contains_eq]
-  rintro a v hv _ w hw hn rfl
-  refine of_decide_eq_true hn ?_
-  simpa [AssocList.contains_eq] using ⟨v, hv⟩
+/--
+  Def. 2.6. Replaces the symbolic values of `σ` by their values in `ρ`, without adding variables to `σ`.
 
--- Def. 2.6.
-@[simp]
+  Adding all of `dom(ρ)` to every state of a trace would be wrong: for `⟨σ⟩ ↷ compREv(i, X) ↷ σ[X ↦ *]`,
+  this would put `X` into the first state too, which then would differ from `last(sh)`. The chop in rules
+  (51) and (52) would never be defined.
+-/
 def applyOnState (ρ : ConcrMap) (σ : SymState) : SymState :=
-  ⟨
-    (ρ.toState.toList ++ (σ.toList.filter (fun (x, _) => ¬ρ.contains x))).toAssocList,
-    applyOnState_noDups ρ σ
-  ⟩
+  ⟨σ.list.mapVal ρ.applyOnSVal, σ.list.mapVal_preserves_noDups _ σ.noDups⟩
 
 private def ρ0 : ConcrMap := ⟨[("X", Val.z 3)].toAssocList, by decide⟩
 #eval applyOnState ρ0 σ0
@@ -297,7 +286,6 @@ def applyOnEvent (ρ : ConcrMap) (ev : EventMarker) : EventMarker :=
   | ev => ev
 
 -- Def. 2.8.
-@[simp]
 def applyOnTraceElem (ρ : ConcrMap) (te : _root_.TraceElem) : _root_.TraceElem :=
   match te with
   | TraceElem.state σ => TraceElem.state (ConcrMap.applyOnState ρ σ)
@@ -305,7 +293,6 @@ def applyOnTraceElem (ρ : ConcrMap) (te : _root_.TraceElem) : _root_.TraceElem 
       TraceElem.event (ρ.applyOnState σ1) (ρ.applyOnEvent ev) (ρ.applyOnState σ2)
 
 -- Def. 2.8.
-@[simp]
 def applyOnTrace (ρ : ConcrMap) (τ : SymTrace) : SymTrace :=
   τ.map (fun te => ρ.applyOnTraceElem te)
 

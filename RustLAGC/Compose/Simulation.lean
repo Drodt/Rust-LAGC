@@ -531,21 +531,22 @@ theorem Sim.lastEv_mono (h : Sim xs A B C σ σ' sh sh' k k') (hm : EvalMode sh)
   | invR => exact .invR
   | compR => exact .compR
 
-theorem ConcrMap.empty_fill (hc : σ.isConcrete) : ConcrMap.empty.fill σ = σ :=
-  ConcrMap.fill_of_isConcrete _ _ hc
+theorem ConcrMap.empty_applyOnState (hc : σ.isConcrete)
+    : ConcrMap.empty.applyOnState σ = σ :=
+  ConcrMap.applyOnState_of_isConcrete _ _ hc
 
 /-- Every result of `eval` can be appended on the other side as well, if it uses a fresh `i₀`. -/
 theorem Sim.eval_exists (h : Sim xs A B C σ σ' sh sh' k k') {used used' : Used}
     {τ τ' : SymTrace} {m m' : ContMarker}
     (hr : ResRel A B C σ σ' used used' (τ, m) (τ', m')) {ρ : ConcrMap} (hρ : ρ.isForTr τ)
-    {s : SymTrace} (hs : chop sh (ρ.fillTrace τ) = some s) (hw : _root_.wf s) {i₀ : CId}
-    (hi : InvId i₀ (τ', m')) (hi₀ : ¬ ∃ f vs, .invEv f i₀ vs ∈ sh'.events)
+    {s : SymTrace} (hs : chop sh (ρ.applyOnTrace τ) = some s) (hw : _root_.wf s)
+    {i₀ : CId} (hi : InvId i₀ (τ', m')) (hi₀ : ¬ ∃ f vs, .invEv f i₀ vs ∈ sh'.events)
     : ∃ (s' : SymTrace) (ρ' : ConcrMap),
-        ρ'.isForTr τ' ∧ chop sh' (ρ'.fillTrace τ') = some s' ∧ _root_.wf s' := by
+        ρ'.isForTr τ' ∧ chop sh' (ρ'.applyOnTrace τ') = some s' ∧ _root_.wf s' := by
   have hc := last_isConcrete h.wf h.lastState
   have hc' := last_isConcrete h.wf' h.lastState'
-  have hf := ρ.fill_of_isConcrete σ hc
-  have hf' := ConcrMap.empty_fill hc'
+  have hf := ρ.applyOnState_of_isConcrete σ hc
+  have hf' := ConcrMap.empty_applyOnState hc'
   have ho : (TraceElem.event σ' .panicEv σ').ok :=
     ⟨hc', hc', rfl, SymState.extends_refl σ'⟩
   -- the event of `s` shows that there is no panic yet
@@ -558,43 +559,46 @@ theorem Sim.eval_exists (h : Sim xs A B C σ σ' sh sh' k k') {used used' : Used
   | silent | borrow =>
       refine ⟨sh', .empty, ?_, ?_, h.wf'⟩
       · simpa [-ConcrMap.isFor] using ConcrMap.empty_isFor hc'
-      · simp only [ConcrMap.fillTrace, List.map_cons, List.map_nil, ConcrMap.fillElem,
-          hf']
+      · simp only [ConcrMap.applyOnTrace, List.map_cons, List.map_nil,
+          ConcrMap.applyOnTraceElem, hf']
         exact (chop_singleton_iff h.lastState').mpr rfl
   | @update _ τ₁ τ₁' _ _ _ _ _ _ h1 h2 _ =>
       refine ⟨sh' ++ [.state τ₁'], .empty, ?_, ?_, ?_⟩
       · simpa [-ConcrMap.isFor]
           using And.intro (ConcrMap.empty_isFor hc') (ConcrMap.empty_isFor (h2 hc'))
-      · simp only [ConcrMap.fillTrace, List.map_cons, List.map_nil, ConcrMap.fillElem,
-          hf', ConcrMap.empty_fill (h2 hc')]
+      · simp only [ConcrMap.applyOnTrace, List.map_cons, List.map_nil,
+          ConcrMap.applyOnTraceElem, hf', ConcrMap.empty_applyOnState (h2 hc')]
         exact (chop_states_iff h.lastState').mpr rfl
       · exact wf_state_iff.mpr ⟨h.wf', h2 hc'⟩
   | panic =>
-      simp only [ConcrMap.fillTrace, List.map_cons, List.map_nil, ConcrMap.fillElem, hf]
+      simp only [ConcrMap.applyOnTrace, List.map_cons, List.map_nil,
+        ConcrMap.applyOnTraceElem, hf]
         at hs
       refine ⟨sh'.base ++ [.event σ' .panicEv σ'], .empty, ?_, ?_, ?_⟩
       · simpa [-ConcrMap.isFor] using ConcrMap.empty_isFor hc'
-      · simp only [ConcrMap.fillTrace, List.map_cons, List.map_nil, ConcrMap.fillElem,
-          hf']
+      · simp only [ConcrMap.applyOnTrace, List.map_cons, List.map_nil,
+          ConcrMap.applyOnTraceElem, hf']
         exact (chop_event_iff h.lastState').mpr rfl
       · exact wf_event_iff.mpr ⟨wf_base h.wf', ho, rfl, np hs⟩
   | @ret v v' _ _ _ _ =>
-      simp only [ConcrMap.fillTrace, List.map_cons, List.map_nil, ConcrMap.fillElem, hf]
+      simp only [ConcrMap.applyOnTrace, List.map_cons, List.map_nil,
+        ConcrMap.applyOnTraceElem, hf]
         at hs
       refine ⟨sh'.base ++ [.event σ' (.retEv v') σ'], .empty, ?_, ?_, ?_⟩
       · simpa [-ConcrMap.isFor] using ConcrMap.empty_isFor hc'
-      · simp only [ConcrMap.fillTrace, List.map_cons, List.map_nil, ConcrMap.fillElem,
-          hf']
+      · simp only [ConcrMap.applyOnTrace, List.map_cons, List.map_nil,
+          ConcrMap.applyOnTraceElem, hf']
         exact (chop_event_iff h.lastState').mpr rfl
       · exact wf_event_iff.mpr ⟨wf_base h.wf', ho, rfl, np hs⟩
   | @inv vs vs' i i' _ _ foo _ _ =>
-      simp only [ConcrMap.fillTrace, List.map_cons, List.map_nil, ConcrMap.fillElem, hf]
+      simp only [ConcrMap.applyOnTrace, List.map_cons, List.map_nil,
+        ConcrMap.applyOnTraceElem, hf]
         at hs
       obtain rfl : i' = i₀ := hi σ' foo i' vs' σ' (by simp)
       refine ⟨sh'.base ++ [.event σ' (.invEv foo i' vs') σ'], .empty, ?_, ?_, ?_⟩
       · simpa [-ConcrMap.isFor] using ConcrMap.empty_isFor hc'
-      · simp only [ConcrMap.fillTrace, List.map_cons, List.map_nil, ConcrMap.fillElem,
-          hf']
+      · simp only [ConcrMap.applyOnTrace, List.map_cons, List.map_nil,
+          ConcrMap.applyOnTraceElem, hf']
         exact (chop_event_iff h.lastState').mpr rfl
       · refine wf_event_iff.mpr ⟨wf_base h.wf', ho, ?_, np hs⟩
         rw [wfEv_inv_iff, SymTrace.events_base]; exact hi₀
@@ -610,29 +614,31 @@ theorem Sim.eval_step (h : Sim xs A B C σ σ' sh sh' k k') (hmode : EvalMode sh
     {τ τ' : SymTrace} {m m' : ContMarker}
     (hr : ResRel A B C σ σ' (Config.used ⟨sh, k⟩) (Config.used ⟨sh', k'⟩) (τ, m) (τ', m'))
     {ρ ρ' : ConcrMap} (hρ : ρ.isForTr τ) (hρ' : ρ'.isForTr τ') {s s' : SymTrace}
-    (hs : chop sh (ρ.fillTrace τ) = some s) (hs' : chop sh' (ρ'.fillTrace τ') = some s')
-    (hw : _root_.wf s) (hw' : _root_.wf s')
-    {l l' : List ContMarker} (hk : l ⊆ k) (hk' : l' ⊆ k')
+    (hs : chop sh (ρ.applyOnTrace τ) = some s)
+    (hs' : chop sh' (ρ'.applyOnTrace τ') = some s') (hw : _root_.wf s)
+    (hw' : _root_.wf s') {l l' : List ContMarker} (hk : l ⊆ k) (hk' : l' ⊆ k')
     (hl : List.Forall₂ (fun m m' => ERel A B C m.expr m'.expr) l l')
     : ∃ A' B' C' τ τ', Sim xs A' B' C' τ τ' s s' (m :: l) (m' :: l') := by
   have hc := last_isConcrete h.wf h.lastState
   have hc' := last_isConcrete h.wf' h.lastState'
-  have hf := ρ.fill_of_isConcrete σ hc
-  have hf' := ρ'.fill_of_isConcrete σ' hc'
+  have hf := ρ.applyOnState_of_isConcrete σ hc
+  have hf' := ρ'.applyOnState_of_isConcrete σ' hc'
   have rfl' : ∀ (l l' : List ContMarker) b c, B b c → l.any (·.expr.containsBId b)
       → l'.any (·.expr.containsBId c) → B b c := fun _ _ _ _ h _ _ => h
   cases hr with
   | silent hm =>
-      simp only [ConcrMap.fillTrace, List.map_cons, List.map_nil, ConcrMap.fillElem, hf,
-        hf', chop_singleton_iff h.lastState, chop_singleton_iff h.lastState']
+      simp only [ConcrMap.applyOnTrace, List.map_cons, List.map_nil,
+        ConcrMap.applyOnTraceElem, hf, hf', chop_singleton_iff h.lastState,
+        chop_singleton_iff h.lastState']
         at hs hs'
       subst hs hs'
       exact ⟨A, B, C, σ, σ', { h with stack := .cons hm hl }⟩
   | @borrow b b' _ _ hb hb' hm =>
       have hb₂ : Config.containsBId ⟨sh, k⟩ b = false := hb.2
       have hb₂' : Config.containsBId ⟨sh', k'⟩ b' = false := hb'.2
-      simp only [ConcrMap.fillTrace, List.map_cons, List.map_nil, ConcrMap.fillElem, hf,
-        hf', chop_singleton_iff h.lastState, chop_singleton_iff h.lastState']
+      simp only [ConcrMap.applyOnTrace, List.map_cons, List.map_nil,
+        ConcrMap.applyOnTraceElem, hf, hf', chop_singleton_iff h.lastState,
+        chop_singleton_iff h.lastState']
         at hs hs'
       subst hs hs'
       have hB : ∀ (P Q : BId → Prop), ¬ P b → ¬ Q b' → ∀ c d, B c d → P c → Q d → upd B b b' c d :=
@@ -674,33 +680,41 @@ theorem Sim.eval_step (h : Sim xs A B C σ σ' sh sh' k k') (hmode : EvalMode sh
         }
       ⟩
   | @update A' τ₁ τ₁' _ _ hA hAA hτ hd h1 h2 hm =>
-      simp only [ConcrMap.fillTrace, List.map_cons, List.map_nil, ConcrMap.fillElem, hf,
-        hf', ρ.fill_of_isConcrete _ (h1 hc), ρ'.fill_of_isConcrete _ (h2 hc'),
-        chop_states_iff h.lastState, chop_states_iff h.lastState']
+      simp only [ConcrMap.applyOnTrace, List.map_cons, List.map_nil,
+        ConcrMap.applyOnTraceElem, hf, hf', ρ.applyOnState_of_isConcrete _ (h1 hc),
+        ρ'.applyOnState_of_isConcrete _ (h2 hc'), chop_states_iff h.lastState,
+        chop_states_iff h.lastState']
         at hs hs'
       subst hs hs'
       exact ⟨A', B, C, τ₁, τ₁', h.addState hA hAA hτ hd
         (.cons hm (forall₂_stack_mono hl hAA (fun _ _ h => h) (rfl' _ _))) hw hw'⟩
   | panic hm =>
-      simp only [ConcrMap.fillTrace, List.map_cons, List.map_nil, ConcrMap.fillElem, hf,
-        hf', ConcrMap.applyOnEvent, chop_event_iff h.lastState,
-        chop_event_iff h.lastState']
+      simp only [ConcrMap.applyOnTrace, List.map_cons, List.map_nil,
+        ConcrMap.applyOnTraceElem, hf, hf', ConcrMap.applyOnEvent,
+        chop_event_iff h.lastState, chop_event_iff h.lastState']
         at hs hs'
       subst hs hs'
       exact ⟨A, B, C, σ, σ', h.addEvent h.injA (fun _ _ h => h) h.injC (fun _ _ h => h)
         (fun _ _ h => .inl h) h.state (fun _ _ h => .inl h) .panic (.cons hm hl) hw hw'⟩
   | ret hv hm =>
-      simp only [ConcrMap.fillTrace, List.map_cons, List.map_nil, ConcrMap.fillElem, hf,
-        hf', ConcrMap.applyOnEvent, chop_event_iff h.lastState,
-        chop_event_iff h.lastState']
+      simp only [ConcrMap.applyOnTrace, List.map_cons, List.map_nil,
+        ConcrMap.applyOnTraceElem, hf, hf', ConcrMap.applyOnEvent,
+        chop_event_iff h.lastState, chop_event_iff h.lastState']
         at hs hs'
       subst hs hs'
-      exact ⟨A, B, C, σ, σ', h.addEvent h.injA (fun _ _ h => h) h.injC (fun _ _ h => h)
-        (fun _ _ h => .inl h) h.state (fun _ _ h => .inl h) (.ret hv) (.cons hm hl) hw hw'⟩
+      exact ⟨
+        A,
+        B,
+        C,
+        σ,
+        σ',
+        h.addEvent h.injA (fun _ _ h => h) h.injC (fun _ _ h => h) (fun _ _ h => .inl h)
+          h.state (fun _ _ h => .inl h) (.ret hv) (.cons hm hl) hw hw'
+      ⟩
   | @inv vs vs' i i' _ _ foo hv hm =>
-      simp only [ConcrMap.fillTrace, List.map_cons, List.map_nil, ConcrMap.fillElem, hf,
-        hf', ConcrMap.applyOnEvent, chop_event_iff h.lastState,
-        chop_event_iff h.lastState']
+      simp only [ConcrMap.applyOnTrace, List.map_cons, List.map_nil,
+        ConcrMap.applyOnTraceElem, hf, hf', ConcrMap.applyOnEvent,
+        chop_event_iff h.lastState, chop_event_iff h.lastState']
         at hs hs'
       subst hs hs'
       have h1 := wfEv_inv_iff.mp (wf_event_iff.mp hw).2.2.1

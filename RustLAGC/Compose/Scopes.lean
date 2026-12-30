@@ -100,7 +100,7 @@ theorem Extend.scopes {D₀ : List LVar} {sh sh' : SymTrace} {σ : SymState} {e 
   rw [mem_eval_iff] at hm
   obtain ⟨m₀, hm, rfl⟩ := hm
   have hcon := last_isConcrete hw hl
-  have hf := ρ.fill_of_isConcrete σ hcon
+  have hf := ρ.applyOnState_of_isConcrete σ hcon
   obtain ⟨D', Y1, Y2, h1, rfl, hD, hlv, hplug⟩ := (Live.normalize he).decompose
   have hplug := hplug e.normalize_isNormalized'
   have hD' : ∀ x ∈ D', x ∈ σ.dom := fun x hx => by
@@ -128,8 +128,8 @@ theorem Extend.scopes {D₀ : List LVar} {sh sh' : SymTrace} {σ : SymState} {e 
       (sh.base ++ [.event σ ev σ'] : SymTrace).events.getLast? = some ev := by simp
   cases evalBase_effect h1 hD' hY hm with
   | silent h =>
-      simp only [ConcrMap.fillTrace, SymTrace.singleton, List.map_cons, List.map_nil,
-        ConcrMap.fillElem, hf, chop_singleton_iff hl]
+      simp only [ConcrMap.applyOnTrace, SymTrace.singleton, List.map_cons, List.map_nil,
+        ConcrMap.applyOnTraceElem, hf, chop_singleton_iff hl]
         at hs
       subst hs
       refine ⟨σ, _, hl, hplug _ _ h fun hi => (hin hi).1, hc, .inl ⟨rfl, fun hg => ?_⟩⟩
@@ -137,25 +137,25 @@ theorem Extend.scopes {D₀ : List LVar} {sh sh' : SymTrace} {σ : SymState} {e 
       cases h
   | @update _ zs xs τ' hY h hd hf' =>
       subst hY
-      simp only [ConcrMap.fillTrace, List.map_cons, List.map_nil, ConcrMap.fillElem, hf,
-        chop_states_iff hl]
+      simp only [ConcrMap.applyOnTrace, List.map_cons, List.map_nil,
+        ConcrMap.applyOnTraceElem, hf, chop_states_iff hl]
         at hs
       subst hs
       rw [List.append_assoc, ← List.append_assoc] at hc
       refine ⟨
-        ρ.fill τ',
+        ρ.applyOnState τ',
         _,
         by simp,
         hplug _ _ h fun hi => absurd (hin hi).2 (by simp),
-        (hc.replace hd hf').of_dom (ρ.dom_fill τ'),
+        (hc.replace hd hf').of_dom (ρ.dom_applyOnState τ'),
         .inl ⟨by simp, fun hg => ?_⟩
       ⟩
       obtain ⟨i, X, h⟩ := hget hg
       cases h
   | panic hY h =>
       subst hY
-      simp only [ConcrMap.fillTrace, List.map_cons, List.map_nil, ConcrMap.fillElem, hf,
-        ConcrMap.applyOnEvent, chop_event_iff hl]
+      simp only [ConcrMap.applyOnTrace, List.map_cons, List.map_nil,
+        ConcrMap.applyOnTraceElem, hf, ConcrMap.applyOnEvent, chop_event_iff hl]
         at hs
       subst hs
       refine ⟨σ, _, by simp, hplug _ _ h fun _ => rfl, hc, .inr (.inr (.inr ⟨?_, ?_⟩))⟩
@@ -163,8 +163,8 @@ theorem Extend.scopes {D₀ : List LVar} {sh sh' : SymTrace} {σ : SymState} {e 
       · rintro ⟨_, h⟩; rw [hev] at h; cases h
   | inv hY hr =>
       subst hY
-      simp only [ConcrMap.fillTrace, List.map_cons, List.map_nil, ConcrMap.fillElem, hf,
-        ConcrMap.applyOnEvent, chop_event_iff hl]
+      simp only [ConcrMap.applyOnTrace, List.map_cons, List.map_nil,
+        ConcrMap.applyOnTraceElem, hf, ConcrMap.applyOnEvent, chop_event_iff hl]
         at hs
       subst hs
       exact ⟨
@@ -177,8 +177,8 @@ theorem Extend.scopes {D₀ : List LVar} {sh sh' : SymTrace} {σ : SymState} {e 
       ⟩
   | ret hY hr h =>
       subst hY
-      simp only [ConcrMap.fillTrace, List.map_cons, List.map_nil, ConcrMap.fillElem, hf,
-        ConcrMap.applyOnEvent, chop_event_iff hl]
+      simp only [ConcrMap.applyOnTrace, List.map_cons, List.map_nil,
+        ConcrMap.applyOnTraceElem, hf, ConcrMap.applyOnEvent, chop_event_iff hl]
         at hs
       subst hs
       exact ⟨
